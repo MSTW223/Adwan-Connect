@@ -1,6 +1,5 @@
 package com.adwan.connect.ui.screens
 
-import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -12,7 +11,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -87,7 +85,6 @@ fun VideoCallScreen(
             .fillMaxSize()
             .background(Color(0xFF050814))
     ) {
-        // Full-Screen Remote 1080p Video Surface
         if (remoteVideoTrack != null) {
             WebRtcVideoSurface(
                 track = remoteVideoTrack,
@@ -108,7 +105,6 @@ fun VideoCallScreen(
             }
         }
 
-        // Top Translucent Telemetry & DTLS-SRTP Bar
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -178,7 +174,6 @@ fun VideoCallScreen(
             }
         }
 
-        // Local Camera Picture-in-Picture
         if (localVideoTrack != null && session.isCameraEnabled) {
             Box(
                 modifier = Modifier
@@ -197,7 +192,6 @@ fun VideoCallScreen(
             }
         }
 
-        // In-Call Side Chat Drawer
         AnimatedVisibility(
             visible = showSideChat,
             modifier = Modifier
@@ -222,7 +216,6 @@ fun VideoCallScreen(
             }
         }
 
-        // Bottom Floating Translucent Controls
         Row(
             modifier = Modifier
                 .align(Alignment.BottomCenter)

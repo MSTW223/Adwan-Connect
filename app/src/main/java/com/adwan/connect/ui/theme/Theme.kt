@@ -20,7 +20,6 @@ val SlateBorderDark = Color(0xFF334155)
 
 val LightCanvas = Color(0xFFF8FAFC)
 val LightSurface = Color(0xFFFFFFFF)
-val NavyAccentLight = Color(0xFF0E4D92)
 val TealAccentLight = Color(0xFF0077B6)
 
 private val DarkColors = darkColorScheme(

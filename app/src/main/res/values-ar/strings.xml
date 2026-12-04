@@ -3,14 +3,12 @@
     <string name="app_name">أدوان كونكت</string>
     <string name="tagline">اتصال مشفر فائق الدقة 1080p عبر الشبكة المحلية والإنترنت</string>
 
-    <!-- Navigation & Tabs -->
     <string name="tab_lan_devices">الأجهزة المتاحة على الشبكة المحلية</string>
     <string name="tab_contacts">جهات الاتصال</string>
     <string name="tab_history">سجل المكالمات والرسائل</string>
     <string name="nav_settings">الإعدادات</string>
     <string name="nav_profile">الملف الشخصي و QR</string>
 
-    <!-- Onboarding & Profile -->
     <string name="profile_title">هوية الجهاز والملف الشخصي</string>
     <string name="display_name_label">الاسم الظاهر</string>
     <string name="device_uuid_label">المعرف الفريد للجهاز (UUID)</string>
@@ -19,7 +17,6 @@
     <string name="save_and_continue">حفظ والمتابعة</string>
     <string name="my_qr_caption">امسح رمز QR من جهاز آخر للإضافة والاتصال المشفر فوراً</string>
 
-    <!-- Discovery & Contacts -->
     <string name="scan_qr_button">مسح رمز QR</string>
     <string name="add_contact_manual">إضافة جهة اتصال يدوياً</string>
     <string name="no_lan_peers">جارٍ البحث في شبكة Wi-Fi أو نقطة الاتصال المحلية عن أجهزة أدوان كونكت…</string>
@@ -32,7 +29,6 @@
     <string name="save_contact">حفظ</string>
     <string name="saved_verified">موثوق</string>
 
-    <!-- Video Call & Controls -->
     <string name="mute_mic">كتم الميكروفون</string>
     <string name="unmute_mic">تفعيل الميكروفون</string>
     <string name="disable_camera">إيقاف الكاميرا</string>
@@ -49,13 +45,11 @@
     <string name="accept">رد</string>
     <string name="decline">رفض</string>
 
-    <!-- Chat & File Transfer -->
     <string name="type_message_hint">اكتب رسالة مشفرة مباشرة…</string>
     <string name="attach_file">إرفاق ملف</string>
     <string name="send_message">إرسال</string>
     <string name="transfer_complete">تم الحفظ في مجلد التطبيق</string>
 
-    <!-- Settings & Auto-Updater -->
     <string name="settings_title">الإعدادات</string>
     <string name="language_setting">لغة التطبيق</string>
     <string name="video_quality_setting">دقة الفيديو المفضلة</string>
@@ -70,7 +64,6 @@
     <string name="download_and_install">تحميل وتثبيت</string>
     <string name="cancel">إلغاء</string>
 
-    <!-- Notifications -->
     <string name="notification_channel_active_call">المكالمات الجارية</string>
     <string name="notification_channel_incoming_call">المكالمات الواردة</string>
     <string name="notification_channel_lan_service">اكتشاف الشبكة المحلية</string>

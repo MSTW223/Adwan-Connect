@@ -19,6 +19,7 @@ import com.adwan.connect.domain.model.ChatMessage
 import com.adwan.connect.domain.model.Contact
 import com.adwan.connect.domain.model.FileTransferProgress
 import com.adwan.connect.domain.model.LocalPeer
+import com.adwan.connect.domain.model.MessageType
 import com.adwan.connect.domain.model.QrConnectPayload
 import com.adwan.connect.domain.model.SignalingEnvelope
 import com.adwan.connect.domain.model.SignalingType
@@ -37,6 +38,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import org.webrtc.VideoTrack
+import java.util.UUID
 import javax.inject.Inject
 
 data class ActiveCallSession(
@@ -339,10 +341,10 @@ class MainViewModel @Inject constructor(
     fun sendChatText(peerUuid: String, text: String) {
         if (text.isBlank()) return
         val sentMsg = webRtcManager.sendTextOverDataChannel(selfUuid, text.trim()) ?: ChatMessage(
-            id = java.util.UUID.randomUUID().toString(),
+            id = UUID.randomUUID().toString(),
             peerUuid = peerUuid,
             senderUuid = selfUuid,
-            type = com.adwan.connect.domain.model.MessageType.TEXT,
+            type = MessageType.TEXT,
             textContent = text.trim(),
             timestampEpochMs = System.currentTimeMillis(),
             isOutgoing = true

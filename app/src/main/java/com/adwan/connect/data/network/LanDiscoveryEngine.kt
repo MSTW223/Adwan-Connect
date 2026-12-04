@@ -239,7 +239,7 @@ class LanDiscoveryEngine @Inject constructor(
                     )
                 }
             } catch (_: Exception) {
-                // Socket closed on stopDiscovery
+                // Socket closed
             } finally {
                 runCatching { socket?.close() }
             }
@@ -289,7 +289,6 @@ class LanDiscoveryEngine @Inject constructor(
         peerMap[uuid] = peer
         _discoveredPeers.value = peerMap.values.sortedBy { it.displayName }
 
-        // Automatic UUID-to-IP sync in encrypted Room database when DHCP reassigns router IP
         scope.launch {
             contactRepository.syncPeerIpByUuid(
                 uuid = uuid,

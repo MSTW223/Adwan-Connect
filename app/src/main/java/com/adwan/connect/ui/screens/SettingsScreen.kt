@@ -88,7 +88,6 @@ fun SettingsScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // Instant 3-Language Switcher (AR / TR / EN)
             SettingsSectionCard(title = stringResource(R.string.language_setting)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -106,7 +105,6 @@ fun SettingsScreen(
                 }
             }
 
-            // Video Resolution Preset (1080p / 720p)
             SettingsSectionCard(title = stringResource(R.string.video_quality_setting)) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -130,7 +128,6 @@ fun SettingsScreen(
                 }
             }
 
-            // Adaptive Thermal Guard & Dark Mode
             SettingsSectionCard(title = stringResource(R.string.thermal_guard_setting)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -156,7 +153,6 @@ fun SettingsScreen(
                 }
             }
 
-            // Encryption Fingerprint & Self-Updater
             SettingsSectionCard(title = stringResource(R.string.encryption_fingerprint_label)) {
                 Text(
                     text = fingerprint,

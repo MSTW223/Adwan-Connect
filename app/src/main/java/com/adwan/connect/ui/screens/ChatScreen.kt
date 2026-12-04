@@ -131,7 +131,6 @@ fun ChatPanelContent(
             }
         }
 
-        // Active File Transfers with Progress Bar
         fileTransfers.values.filter { !it.isCompleted }.forEach { transfer ->
             Column(
                 modifier = Modifier

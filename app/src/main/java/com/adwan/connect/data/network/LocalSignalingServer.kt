@@ -19,9 +19,6 @@ import io.ktor.server.websocket.WebSockets
 import io.ktor.server.websocket.webSocket
 import io.ktor.websocket.Frame
 import io.ktor.websocket.readText
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -31,7 +28,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
-import java.time.Duration
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -40,7 +36,6 @@ class LocalSignalingRepositoryImpl @Inject constructor(
     @ApplicationContext private val context: Context
 ) : SignalingRepository {
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val json = Json { ignoreUnknownKeys = true }
 
     private val _incomingSignals = MutableSharedFlow<SignalingEnvelope>(extraBufferCapacity = 64)
@@ -61,8 +56,8 @@ class LocalSignalingRepositoryImpl @Inject constructor(
         if (server != null) return
         server = embeddedServer(CIO, port = port, host = "0.0.0.0") {
             install(WebSockets) {
-                pingPeriodMillis = 15_000
-                timeoutMillis = 30_000
+                pingPeriodMillis = 15_000L
+                timeoutMillis = 30_000L
                 maxFrameSize = Long.MAX_VALUE
                 masking = false
             }
@@ -94,7 +89,6 @@ class LocalSignalingRepositoryImpl @Inject constructor(
         envelope: SignalingEnvelope
     ): Boolean {
         val payload = json.encodeToString(envelope)
-        // Prefer direct LAN WebSocket when peer IP is private/reachable; fallback to hybrid remote WSS if internet is available
         val lanSuccess = sendOverWebSocket("ws://$targetIp:$targetPort/signal", payload)
         if (lanSuccess) return true
 

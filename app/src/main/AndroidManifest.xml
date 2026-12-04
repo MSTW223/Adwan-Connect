@@ -2,32 +2,27 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- Network & Local LAN Discovery (NSD / mDNS / UDP Broadcast) -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
 
-    <!-- Audio & Video Calls (Full HD 1080p) -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
 
-    <!-- Foreground Services (Android 14/15 API 35 Strict Compliance) -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
 
-    <!-- Incoming Call Notifications, Lockscreen Ringing & Wake -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.VIBRATE" />
 
-    <!-- In-App Self-Updater (Standard APK installer, no QUERY_ALL_PACKAGES or MANAGE_EXTERNAL_STORAGE) -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <uses-feature android:name="android.hardware.camera" android:required="false" />
@@ -59,7 +54,6 @@
             </intent-filter>
         </activity>
 
-        <!-- Full-Screen Incoming Call Activity (Screen Locked / Off Support) -->
         <activity
             android:name=".service.IncomingCallActivity"
             android:exported="false"
@@ -69,21 +63,18 @@
             android:excludeFromRecents="true"
             android:taskAffinity="" />
 
-        <!-- Foreground Service for WebRTC Video/Audio/ScreenShare & Local Signaling -->
         <service
             android:name=".service.CallForegroundService"
             android:enabled="true"
             android:exported="false"
             android:foregroundServiceType="camera|microphone|connectedDevice|mediaProjection" />
 
-        <!-- Local LAN Signaling & NSD Listener Service -->
         <service
             android:name=".service.LocalSignalingService"
             android:enabled="true"
             android:exported="false"
             android:foregroundServiceType="connectedDevice" />
 
-        <!-- FileProvider for In-App APK Updates & Safe File Sharing -->
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"
@@ -94,7 +85,6 @@
                 android:resource="@xml/file_paths" />
         </provider>
 
-        <!-- AppCompat Per-App Language Service for Android 12 and below -->
         <service
             android:name="androidx.appcompat.app.AppLocalesMetadataHolderService"
             android:enabled="false"

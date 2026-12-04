@@ -122,16 +122,13 @@ dependencies {
     implementation(libs.androidx.material.icons.extended)
     implementation(libs.androidx.navigation.compose)
 
-    // Dependency Injection
     implementation(libs.hilt.android)
     ksp(libs.hilt.compiler)
     implementation(libs.hilt.navigation.compose)
 
-    // Coroutines & Serialization
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)
 
-    // Encrypted Room + SQLCipher + Keystore
     implementation(libs.androidx.room.runtime)
     implementation(libs.androidx.room.ktx)
     ksp(libs.androidx.room.compiler)
@@ -139,10 +136,8 @@ dependencies {
     implementation(libs.androidx.sqlite.ktx)
     implementation(libs.androidx.security.crypto)
 
-    // WebRTC Full HD 1080p + DataChannel
     implementation(libs.stream.webrtc.android)
 
-    // Embedded Local WebSocket Server + Hybrid Client
     implementation(libs.ktor.server.core)
     implementation(libs.ktor.server.cio)
     implementation(libs.ktor.server.websockets)
@@ -150,7 +145,6 @@ dependencies {
     implementation(libs.ktor.client.websockets)
     implementation(libs.okhttp)
 
-    // QR Generation + CameraX MLKit Scanner
     implementation(libs.androidx.camera.core)
     implementation(libs.androidx.camera.camera2)
     implementation(libs.androidx.camera.lifecycle)

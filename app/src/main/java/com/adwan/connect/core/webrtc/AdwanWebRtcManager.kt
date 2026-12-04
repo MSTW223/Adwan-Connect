@@ -42,10 +42,9 @@ import org.webrtc.EglBase
 import org.webrtc.IceCandidate
 import org.webrtc.MediaConstraints
 import org.webrtc.MediaStream
-import org.webrtc.MediaStreamTrack
 import org.webrtc.PeerConnection
 import org.webrtc.PeerConnectionFactory
-import org.webrtc.RtpParameters
+import org.webrtc.RtpReceiver
 import org.webrtc.RtpSender
 import org.webrtc.RtpTransceiver
 import org.webrtc.ScreenCapturerAndroid
@@ -163,15 +162,13 @@ class AdwanWebRtcManager @Inject constructor(
                 .createInitializationOptions()
         )
 
-        // Hardware-accelerated Video Encoder & Decoder (H.264 / VP9 preferred)
         val encoderFactory = DefaultVideoEncoderFactory(
             eglBase.eglBaseContext,
-            true,  // enableIntelVp8Encoder
-            true   // enableH264HighProfile
+            true,
+            true
         )
         val decoderFactory = DefaultVideoDecoderFactory(eglBase.eglBaseContext)
 
-        // Hardware Audio Processing: AEC (Echo Canceler) + NS (Noise Suppressor) + AGC
         val audioDeviceModule = JavaAudioDeviceModule.builder(context)
             .setUseHardwareAcousticEchoCanceler(true)
             .setUseHardwareNoiseSuppressor(true)
@@ -202,8 +199,6 @@ class AdwanWebRtcManager @Inject constructor(
         thermalGuardEnabled = enableThermalGuard
 
         val iceServers = listOf(
-            // Local LAN ICE works directly via host candidates without internet;
-            // STUN server assists seamlessly when operating in Hybrid WAN mode.
             PeerConnection.IceServer.builder("stun:stun.l.google.com:19302").createIceServer()
         )
         val rtcConfig = PeerConnection.RTCConfiguration(iceServers).apply {
@@ -211,7 +206,6 @@ class AdwanWebRtcManager @Inject constructor(
             continualGatheringPolicy = PeerConnection.ContinualGatheringPolicy.GATHER_CONTINUALLY
             bundlePolicy = PeerConnection.BundlePolicy.MAXBUNDLE
             rtcpMuxPolicy = PeerConnection.RtcpMuxPolicy.REQUIRE
-            // DTLS-SRTP is mandatory in Unified Plan WebRTC
         }
 
         peerConnection = peerConnectionFactory?.createPeerConnection(
@@ -236,6 +230,14 @@ class AdwanWebRtcManager @Inject constructor(
 
                 override fun onTrack(transceiver: RtpTransceiver?) {
                     val track = transceiver?.receiver?.track()
+                    if (track is VideoTrack) {
+                        track.setEnabled(true)
+                        _remoteVideoTrack.value = track
+                    }
+                }
+
+                override fun onAddTrack(receiver: RtpReceiver?, mediaStreams: Array<out MediaStream>?) {
+                    val track = receiver?.track()
                     if (track is VideoTrack) {
                         track.setEnabled(true)
                         _remoteVideoTrack.value = track
@@ -489,10 +491,6 @@ class AdwanWebRtcManager @Inject constructor(
         }
     }
 
-    /**
-     * Reorders m=video payload types to prioritize H.264 High/Constrained Baseline & VP9
-     * for hardware-accelerated Full HD 1080p encoding/decoding.
-     */
     private fun preferHardwareCodecs(sdp: String): String {
         val lines = sdp.split("\r\n").toMutableList()
         val mVideoIndex = lines.indexOfFirst { it.startsWith("m=video ") }
@@ -680,7 +678,6 @@ class AdwanWebRtcManager @Inject constructor(
                             isCompleted = isLast
                         )
                     )
-                    // Backpressure protection for SCTP DataChannel buffer
                     while (dc.bufferedAmount() > 1_048_576L) {
                         delay(20L)
                     }
@@ -721,11 +718,6 @@ class AdwanWebRtcManager @Inject constructor(
         }
     }
 
-    /**
-     * Adaptive Bitrate & Thermal Guard:
-     * Monitors RTCStatsReport and PowerManager.getCurrentThermalStatus() every 3s.
-     * Steps down from 1080p@30fps to 720p@20fps if CPU temperature or packet loss spikes.
-     */
     private fun startAdaptiveStatsAndThermalMonitor() {
         statsMonitorJob?.cancel()
         prevBytesSent = 0L

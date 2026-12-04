@@ -86,7 +86,6 @@ class MainActivity : AppCompatActivity() {
                 }
                 permissionLauncher.launch(perms.toTypedArray())
 
-                // Handle accepted incoming call launched from Lockscreen FullScreenIntent
                 intent?.getStringExtra("ACCEPT_CALL_UUID")?.let { peerUuid ->
                     val name = intent.getStringExtra("ACCEPT_CALL_NAME") ?: "Peer"
                     val ip = intent.getStringExtra("ACCEPT_CALL_IP") ?: ""
@@ -96,7 +95,6 @@ class MainActivity : AppCompatActivity() {
                 }
             }
 
-            // Storage Access Framework (SAF) file picker — Play Protect compliant (no MANAGE_EXTERNAL_STORAGE)
             val filePickerLauncher = rememberLauncherForActivityResult(
                 ActivityResultContracts.OpenDocument()
             ) { uri ->
@@ -106,7 +104,6 @@ class MainActivity : AppCompatActivity() {
                 }
             }
 
-            // MediaProjection Screen Sharing Launcher
             val screenShareLauncher = rememberLauncherForActivityResult(
                 ActivityResultContracts.StartActivityForResult()
             ) { result ->
@@ -222,7 +219,7 @@ class MainActivity : AppCompatActivity() {
                             )
                         ) { entry ->
                             val uuid = entry.arguments?.getString("uuid") ?: ""
-                            val name = entry.arguments?.getString("name") ?: ""
+                            val name = Uri.decode(entry.arguments?.getString("name") ?: "")
                             val messages by viewModel.observeChatMessages(uuid).collectAsState(emptyList())
                             ChatScreen(
                                 peerName = name,

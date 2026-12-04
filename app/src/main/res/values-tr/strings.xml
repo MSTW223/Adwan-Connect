@@ -3,14 +3,12 @@
     <string name="app_name">Adwan Connect</string>
     <string name="tagline">Şifreli 1080p Yerel Ağ ve Hibrit P2P</string>
 
-    <!-- Navigation & Tabs -->
     <string name="tab_lan_devices">Yerel Ağdaki Cihazlar</string>
     <string name="tab_contacts">Kişiler</string>
     <string name="tab_history">Arama ve Sohbet Geçmişi</string>
     <string name="nav_settings">Ayarlar</string>
     <string name="nav_profile">Profil ve QR</string>
 
-    <!-- Onboarding & Profile -->
     <string name="profile_title">Cihaz Kimliği ve Profil</string>
     <string name="display_name_label">Görünen Ad</string>
     <string name="device_uuid_label">Cihaz UUID</string>
@@ -19,7 +17,6 @@
     <string name="save_and_continue">Kaydet ve Devam Et</string>
     <string name="my_qr_caption">Anında eşleşmek ve şifreli arama yapmak için bu QR kodu tarayın</string>
 
-    <!-- Discovery & Contacts -->
     <string name="scan_qr_button">QR Tara</string>
     <string name="add_contact_manual">Manuel Kişi Ekle</string>
     <string name="no_lan_peers">Yerel Wi-Fi / Hotspot üzerinde Adwan Connect cihazları aranıyor…</string>
@@ -32,7 +29,6 @@
     <string name="save_contact">Kaydet</string>
     <string name="saved_verified">Doğrulandı</string>
 
-    <!-- Video Call & Controls -->
     <string name="mute_mic">Mikrofonu Kapat</string>
     <string name="unmute_mic">Mikrofonu Aç</string>
     <string name="disable_camera">Kamerayı Kapat</string>
@@ -49,13 +45,11 @@
     <string name="accept">Yanıtla</string>
     <string name="decline">Reddet</string>
 
-    <!-- Chat & File Transfer -->
     <string name="type_message_hint">Şifreli P2P mesaj yazın…</string>
     <string name="attach_file">Dosya Ekle</string>
     <string name="send_message">Gönder</string>
     <string name="transfer_complete">Uygulama klasörüne kaydedildi</string>
 
-    <!-- Settings & Auto-Updater -->
     <string name="settings_title">Ayarlar</string>
     <string name="language_setting">Uygulama Dili</string>
     <string name="video_quality_setting">Tercih Edilen Video Çözünürlüğü</string>
@@ -70,7 +64,6 @@
     <string name="download_and_install">İndir ve Yükle</string>
     <string name="cancel">İptal</string>
 
-    <!-- Notifications -->
     <string name="notification_channel_active_call">Aktif Aramalar</string>
     <string name="notification_channel_incoming_call">Gelen Aramalar</string>
     <string name="notification_channel_lan_service">Yerel Ağ Keşfi</string>
