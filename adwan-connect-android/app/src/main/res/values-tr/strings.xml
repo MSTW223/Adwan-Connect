@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Adwan Connect</string>
+    <string name="tagline">Şifreli 1080p Yerel Ağ ve Hibrit P2P</string>
+
+    <!-- Navigation & Tabs -->
+    <string name="tab_lan_devices">Yerel Ağdaki Cihazlar</string>
+    <string name="tab_contacts">Kişiler</string>
+    <string name="tab_history">Arama ve Sohbet Geçmişi</string>
+    <string name="nav_settings">Ayarlar</string>
+    <string name="nav_profile">Profil ve QR</string>
+
+    <!-- Onboarding & Profile -->
+    <string name="profile_title">Cihaz Kimliği ve Profil</string>
+    <string name="display_name_label">Görünen Ad</string>
+    <string name="device_uuid_label">Cihaz UUID</string>
+    <string name="local_ip_label">Yerel IP Adresi</string>
+    <string name="encryption_fingerprint_label">DTLS Kimlik Parmak İzi</string>
+    <string name="save_and_continue">Kaydet ve Devam Et</string>
+    <string name="my_qr_caption">Anında eşleşmek ve şifreli arama yapmak için bu QR kodu tarayın</string>
+
+    <!-- Discovery & Contacts -->
+    <string name="scan_qr_button">QR Tara</string>
+    <string name="add_contact_manual">Manuel Kişi Ekle</string>
+    <string name="no_lan_peers">Yerel Wi-Fi / Hotspot üzerinde Adwan Connect cihazları aranıyor…</string>
+    <string name="no_contacts_yet">Henüz kayıtlı kişi yok. Yerel bir cihazı kaydedin veya QR kod tarayın.</string>
+    <string name="no_history_yet">Henüz arama kaydı bulunmuyor.</string>
+    <string name="online_lan">Yerel Ağda Çevrimiçi</string>
+    <string name="call_video">Görüntülü Arama</string>
+    <string name="call_audio">Sesli Arama</string>
+    <string name="open_chat">Sohbet</string>
+    <string name="save_contact">Kaydet</string>
+    <string name="saved_verified">Doğrulandı</string>
+
+    <!-- Video Call & Controls -->
+    <string name="mute_mic">Mikrofonu Kapat</string>
+    <string name="unmute_mic">Mikrofonu Aç</string>
+    <string name="disable_camera">Kamerayı Kapat</string>
+    <string name="enable_camera">Kamerayı Aç</string>
+    <string name="switch_camera">Kamerayı Çevir</string>
+    <string name="share_screen">Ekranı Paylaş</string>
+    <string name="stop_screen_share">Paylaşımı Durdur</string>
+    <string name="in_call_chat">Görüşme İçi Sohbet</string>
+    <string name="end_call">Aramayı Sonlandır</string>
+    <string name="dtls_encrypted_badge">DTLS-SRTP Şifreli</string>
+    <string name="thermal_nominal">Sıcaklık: Normal</string>
+    <string name="thermal_throttled">Termal Koruma: 720p\'ye düşürüldü</string>
+    <string name="incoming_call_subtitle">Şifreli Yerel P2P Arama</string>
+    <string name="accept">Yanıtla</string>
+    <string name="decline">Reddet</string>
+
+    <!-- Chat & File Transfer -->
+    <string name="type_message_hint">Şifreli P2P mesaj yazın…</string>
+    <string name="attach_file">Dosya Ekle</string>
+    <string name="send_message">Gönder</string>
+    <string name="transfer_complete">Uygulama klasörüne kaydedildi</string>
+
+    <!-- Settings & Auto-Updater -->
+    <string name="settings_title">Ayarlar</string>
+    <string name="language_setting">Uygulama Dili</string>
+    <string name="video_quality_setting">Tercih Edilen Video Çözünürlüğü</string>
+    <string name="quality_1080p">Full HD 1080p (30fps · 3.5 Mbps)</string>
+    <string name="quality_720p">HD 720p (30fps · 2.0 Mbps)</string>
+    <string name="thermal_guard_setting">Uyarlanabilir Termal ve Bit Hızı Koruması</string>
+    <string name="thermal_guard_desc">İşlemci ısındığında veya ağ zayıfladığında kare hızını otomatik düşürür</string>
+    <string name="dark_mode_setting">Karanlık Tema</string>
+    <string name="check_updates">Güncellemeleri Denetle</string>
+    <string name="update_available_title">Yeni Güncelleme Mevcut (%1$s)</string>
+    <string name="update_up_to_date">En güncel sürümü kullanıyorsunuz.</string>
+    <string name="download_and_install">İndir ve Yükle</string>
+    <string name="cancel">İptal</string>
+
+    <!-- Notifications -->
+    <string name="notification_channel_active_call">Aktif Aramalar</string>
+    <string name="notification_channel_incoming_call">Gelen Aramalar</string>
+    <string name="notification_channel_lan_service">Yerel Ağ Keşfi</string>
+    <string name="notification_lan_discovery_running">Yerel Wi-Fi ağında Adwan Connect eşleri dinleniyor</string>
+    <string name="notification_call_active">%1$s ile şifreli arama</string>
+    <string name="notification_screen_sharing_active">%1$s ile ekran paylaşılıyor</string>
+</resources>
