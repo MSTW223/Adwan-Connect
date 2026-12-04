@@ -129,7 +129,7 @@ export const ANDROID_PROJECT_FILES: AndroidProjectFile[] = [
     name: 'build-apk.yml',
     layer: 'Build & CI',
     language: 'yaml',
-    summary: 'GitHub Actions workflow installing Android 35 SDK, building Debug APK via Gradle 8.10.2, and uploading artifacts.',
+    summary: 'GitHub Actions workflow installing Android 35 SDK, signing and building Release APK via Gradle 8.10.2, and uploading artifacts.',
     content: githubWorkflow,
   },
   {

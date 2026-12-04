@@ -1,5 +1,4 @@
-
-name: Build Adwan Connect APK
+name: Build Adwan Connect Release APK
 
 on:
   push:
@@ -7,7 +6,7 @@ on:
   workflow_dispatch:
 
 jobs:
-  build-apk:
+  build-release-apk:
     runs-on: ubuntu-latest
 
     steps:
@@ -27,16 +26,46 @@ jobs:
             "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
           fi
 
+      - name: Prepare Release Signing Keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          SECRET_STORE_PASS: ${{ secrets.ADWAN_KEYSTORE_PASS }}
+          SECRET_KEY_PASS: ${{ secrets.ADWAN_KEY_PASS }}
+          SECRET_KEY_ALIAS: ${{ secrets.ADWAN_KEY_ALIAS }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 --decode > app/release-keystore.jks
+            echo "ADWAN_KEYSTORE_PASS=$SECRET_STORE_PASS" >> "$GITHUB_ENV"
+            echo "ADWAN_KEY_PASS=${SECRET_KEY_PASS:-$SECRET_STORE_PASS}" >> "$GITHUB_ENV"
+            echo "ADWAN_KEY_ALIAS=${SECRET_KEY_ALIAS:-adwan_release_key}" >> "$GITHUB_ENV"
+          else
+            DEFAULT_PASS="AdwanConnectRelease2026!"
+            keytool -genkeypair \
+              -v \
+              -keystore app/release-keystore.jks \
+              -alias adwan_release_key \
+              -keyalg RSA \
+              -keysize 4096 \
+              -validity 10000 \
+              -storetype PKCS12 \
+              -storepass "$DEFAULT_PASS" \
+              -keypass "$DEFAULT_PASS" \
+              -dname "CN=Adwan Connect, OU=Engineering, O=Adwan Tech, L=Istanbul, C=TR"
+            echo "ADWAN_KEYSTORE_PASS=$DEFAULT_PASS" >> "$GITHUB_ENV"
+            echo "ADWAN_KEY_PASS=$DEFAULT_PASS" >> "$GITHUB_ENV"
+            echo "ADWAN_KEY_ALIAS=adwan_release_key" >> "$GITHUB_ENV"
+          fi
+
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.10.2'
 
-      - name: Build Debug APK
-        run: gradle assembleDebug --stacktrace
+      - name: Build Signed Release APK
+        run: gradle assembleRelease --stacktrace
 
-      - name: Upload Debug APK Artifact
+      - name: Upload Release APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: AdwanConnect-Debug-APK
-          path: app/build/outputs/apk/debug/*.apk
+          name: AdwanConnect-Release-APK
+          path: app/build/outputs/apk/release/*.apk

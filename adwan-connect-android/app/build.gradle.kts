@@ -46,7 +46,7 @@ android {
         create("release") {
             storeFile = file(keystoreProperties.getProperty("storeFile", "release-keystore.jks"))
             storePassword = keystoreProperties.getProperty("storePassword", System.getenv("ADWAN_KEYSTORE_PASS") ?: "")
-            keyAlias = keystoreProperties.getProperty("keyAlias", "adwan_release_key")
+            keyAlias = keystoreProperties.getProperty("keyAlias", System.getenv("ADWAN_KEY_ALIAS") ?: "adwan_release_key")
             keyPassword = keystoreProperties.getProperty("keyPassword", System.getenv("ADWAN_KEY_PASS") ?: "")
             enableV1Signing = true
             enableV2Signing = true

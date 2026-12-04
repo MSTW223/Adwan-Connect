@@ -225,8 +225,8 @@ export default function App() {
                 </li>
                 <li>
                   Open the <strong className="text-slate-900 dark:text-white">Actions</strong> tab on
-                  GitHub to run <span className="font-mono text-xs">Build Adwan Connect APK</span>{' '}
-                  and download the compiled <span className="font-mono text-xs">AdwanConnect-Debug-APK</span>{' '}
+                  GitHub to run <span className="font-mono text-xs">Build Adwan Connect Release APK</span>{' '}
+                  and download the signed <span className="font-mono text-xs">AdwanConnect-Release-APK</span>{' '}
                   artifact.
                 </li>
               </ol>
