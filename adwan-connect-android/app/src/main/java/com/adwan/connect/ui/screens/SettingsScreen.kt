@@ -25,6 +25,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
@@ -40,6 +41,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.adwan.connect.BuildConfig
 import com.adwan.connect.R
@@ -54,6 +56,10 @@ fun SettingsScreen(
     videoPreset: VideoResolutionPreset,
     thermalGuardEnabled: Boolean,
     fingerprint: String,
+    firebaseRtdbUrl: String,
+    turnUrl: String,
+    turnUsername: String,
+    turnPassword: String,
     availableUpdate: AppUpdateInfo?,
     updateDownloadState: UpdateDownloadState?,
     onBack: () -> Unit,
@@ -61,11 +67,17 @@ fun SettingsScreen(
     onDarkModeChanged: (Boolean) -> Unit,
     onVideoPresetChanged: (VideoResolutionPreset) -> Unit,
     onThermalGuardChanged: (Boolean) -> Unit,
+    onSaveExternalNetwork: (String, String, String, String) -> Unit,
     onCheckUpdates: () -> Unit,
     onDownloadUpdate: (AppUpdateInfo) -> Unit,
     onDismissUpdate: () -> Unit
 ) {
     var checkedOnce by remember { mutableStateOf(false) }
+    var rtdbDraft by remember(firebaseRtdbUrl) { mutableStateOf(firebaseRtdbUrl) }
+    var turnUrlDraft by remember(turnUrl) { mutableStateOf(turnUrl) }
+    var turnUserDraft by remember(turnUsername) { mutableStateOf(turnUsername) }
+    var turnPassDraft by remember(turnPassword) { mutableStateOf(turnPassword) }
+    var networkSavedNotice by remember { mutableStateOf(false) }
 
     Scaffold(
         topBar = {
@@ -150,6 +162,83 @@ fun SettingsScreen(
                 ) {
                     Text(stringResource(R.string.dark_mode_setting), style = MaterialTheme.typography.bodyLarge)
                     Switch(checked = darkMode, onCheckedChange = onDarkModeChanged)
+                }
+            }
+
+            SettingsSectionCard(title = stringResource(R.string.external_signaling_title)) {
+                Text(
+                    text = stringResource(R.string.external_signaling_desc),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                OutlinedTextField(
+                    value = rtdbDraft,
+                    onValueChange = {
+                        rtdbDraft = it
+                        networkSavedNotice = false
+                    },
+                    label = { Text(stringResource(R.string.firebase_rtdb_label)) },
+                    placeholder = { Text(stringResource(R.string.firebase_rtdb_hint)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = turnUrlDraft,
+                    onValueChange = {
+                        turnUrlDraft = it
+                        networkSavedNotice = false
+                    },
+                    label = { Text(stringResource(R.string.turn_server_label)) },
+                    placeholder = { Text(stringResource(R.string.turn_server_hint)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = turnUserDraft,
+                        onValueChange = {
+                            turnUserDraft = it
+                            networkSavedNotice = false
+                        },
+                        label = { Text(stringResource(R.string.turn_user_label)) },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = turnPassDraft,
+                        onValueChange = {
+                            turnPassDraft = it
+                            networkSavedNotice = false
+                        },
+                        label = { Text(stringResource(R.string.turn_pass_label)) },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+                Button(
+                    onClick = {
+                        onSaveExternalNetwork(rtdbDraft, turnUrlDraft, turnUserDraft, turnPassDraft)
+                        networkSavedNotice = true
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(stringResource(R.string.save_network_settings))
+                }
+                if (networkSavedNotice) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = stringResource(R.string.saved_network_toast),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.secondary
+                    )
                 }
             }
 

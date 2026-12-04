@@ -20,7 +20,13 @@ class QrCodecManager @Inject constructor() {
     fun encodeToDeepLink(payload: QrConnectPayload): String {
         val encodedName = URLEncoder.encode(payload.name, "UTF-8")
         val encodedFp = URLEncoder.encode(payload.fp, "UTF-8")
-        return "adwan://connect?uuid=${payload.uuid}&name=$encodedName&ip=${payload.ip}&port=${payload.port}&fp=$encodedFp"
+        val base = "adwan://connect?uuid=${payload.uuid}&name=$encodedName&ip=${payload.ip}&port=${payload.port}&fp=$encodedFp"
+        val rtdb = payload.rtdbUrl?.trim()
+        return if (!rtdb.isNullOrBlank()) {
+            "$base&rtdb=${URLEncoder.encode(rtdb, "UTF-8")}"
+        } else {
+            base
+        }
     }
 
     fun decodeFromRawQr(raw: String): QrConnectPayload? {
@@ -37,7 +43,8 @@ class QrCodecManager @Inject constructor() {
             val ip = params["ip"] ?: return null
             val port = params["port"]?.toIntOrNull() ?: 8443
             val fp = params["fp"] ?: ""
-            return QrConnectPayload(uuid, name, ip, port, fp)
+            val rtdb = params["rtdb"]?.takeIf { it.isNotBlank() }
+            return QrConnectPayload(uuid, name, ip, port, fp, rtdb)
         }
         return runCatching { json.decodeFromString<QrConnectPayload>(raw) }.getOrNull()
     }

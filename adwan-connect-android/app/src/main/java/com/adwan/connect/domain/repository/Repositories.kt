@@ -3,6 +3,7 @@ package com.adwan.connect.domain.repository
 import com.adwan.connect.domain.model.AppUpdateInfo
 import com.adwan.connect.domain.model.CallRecord
 import com.adwan.connect.domain.model.ChatMessage
+import com.adwan.connect.domain.model.ConnectionRoute
 import com.adwan.connect.domain.model.Contact
 import com.adwan.connect.domain.model.LocalPeer
 import com.adwan.connect.domain.model.SignalingEnvelope
@@ -30,13 +31,18 @@ interface DiscoveryRepository {
     fun startDiscovery(myUuid: String, myName: String, myPort: Int, myFingerprint: String)
     fun stopDiscovery()
     fun updateBroadcastIdentity(myName: String)
+    fun refreshNetworkInterface()
 }
 
 interface SignalingRepository {
     val incomingSignals: SharedFlow<SignalingEnvelope>
     val isHybridServerConnected: StateFlow<Boolean>
+    val activeConnectionRoute: StateFlow<ConnectionRoute>
+    val networkChangeEvents: SharedFlow<Unit>
     fun startLocalServer(port: Int = 8443)
     fun stopLocalServer()
+    fun startFirebaseSignaling(selfUuid: String)
+    fun reloadFirebaseSignaling()
     suspend fun sendSignal(targetIp: String, targetPort: Int, envelope: SignalingEnvelope): Boolean
 }
 

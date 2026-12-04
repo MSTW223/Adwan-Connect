@@ -34,6 +34,7 @@ import adwanDatabaseKt from '../../adwan-connect-android/app/src/main/java/com/a
 import contactRepositoryImplKt from '../../adwan-connect-android/app/src/main/java/com/adwan/connect/data/repository/ContactRepositoryImpl.kt?raw';
 import lanDiscoveryEngineKt from '../../adwan-connect-android/app/src/main/java/com/adwan/connect/data/network/LanDiscoveryEngine.kt?raw';
 import localSignalingServerKt from '../../adwan-connect-android/app/src/main/java/com/adwan/connect/data/network/LocalSignalingServer.kt?raw';
+import firebaseSignalingClientKt from '../../adwan-connect-android/app/src/main/java/com/adwan/connect/data/network/FirebaseRealtimeSignalingClient.kt?raw';
 import adwanWebRtcManagerKt from '../../adwan-connect-android/app/src/main/java/com/adwan/connect/core/webrtc/AdwanWebRtcManager.kt?raw';
 import qrCodecManagerKt from '../../adwan-connect-android/app/src/main/java/com/adwan/connect/core/qr/QrCodecManager.kt?raw';
 import appUpdateManagerKt from '../../adwan-connect-android/app/src/main/java/com/adwan/connect/core/updater/AppUpdateManager.kt?raw';
@@ -313,8 +314,16 @@ export const ANDROID_PROJECT_FILES: AndroidProjectFile[] = [
     name: 'LocalSignalingServer.kt',
     layer: 'Data & Security',
     language: 'kotlin',
-    summary: 'Embedded Ktor CIO WebSocket signaling server (:8443) plus hybrid WAN fallback client.',
+    summary: 'Embedded Ktor CIO WebSocket signaling server (:8443) with LAN-first priority and Firebase RTDB 4G/5G fallback.',
     content: localSignalingServerKt,
+  },
+  {
+    path: 'app/src/main/java/com/adwan/connect/data/network/FirebaseRealtimeSignalingClient.kt',
+    name: 'FirebaseRealtimeSignalingClient.kt',
+    layer: 'Data & Security',
+    language: 'kotlin',
+    summary: 'Zero-VPS Firebase Realtime Database SSE/REST signaling client for external internet & 4G/5G calls.',
+    content: firebaseSignalingClientKt,
   },
   {
     path: 'app/src/main/java/com/adwan/connect/di/AppModule.kt',

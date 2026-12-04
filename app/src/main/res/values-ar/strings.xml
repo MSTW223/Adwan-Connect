@@ -70,4 +70,18 @@
     <string name="notification_lan_discovery_running">الاستماع على شبكة Wi-Fi المحلية لأجهزة أدوان كونكت</string>
     <string name="notification_call_active">مكالمة مشفرة مع %1$s</string>
     <string name="notification_screen_sharing_active">مشاركة الشاشة مع %1$s</string>
+
+    <string name="route_lan_label">المسار: محلي (LAN)</string>
+    <string name="route_internet_label">المسار: إنترنت (Firebase + STUN)</string>
+    <string name="route_offline_label">المسار: غير متصل</string>
+    <string name="external_signaling_title">الاتصال الخارجي و 4G/5G (Firebase و TURN)</string>
+    <string name="external_signaling_desc">استخدم قاعدة بيانات Firebase Realtime كقناة إشارات مجانية عند اختلاف الشبكة، مع خيار إضافة خادم TURN يدوياً.</string>
+    <string name="firebase_rtdb_label">رابط Firebase Realtime Database</string>
+    <string name="firebase_rtdb_hint">https://your-project-default-rtdb.firebaseio.com</string>
+    <string name="turn_server_label">خادم TURN اختياري (URL)</string>
+    <string name="turn_server_hint">turn:relay.example.com:3478</string>
+    <string name="turn_user_label">اسم مستخدم TURN (اختياري)</string>
+    <string name="turn_pass_label">كلمة مرور TURN (اختياري)</string>
+    <string name="save_network_settings">حفظ إعدادات الشبكة</string>
+    <string name="saved_network_toast">تم حفظ الإعدادات وتحديث قناة Firebase</string>
 </resources>

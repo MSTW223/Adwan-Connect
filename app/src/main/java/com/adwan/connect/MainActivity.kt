@@ -52,6 +52,11 @@ class MainActivity : AppCompatActivity() {
             val darkMode by viewModel.darkMode.collectAsState()
             val displayName by viewModel.displayName.collectAsState()
             val localIp by viewModel.localIp.collectAsState()
+            val connectionRoute by viewModel.connectionRoute.collectAsState()
+            val firebaseRtdbUrl by viewModel.firebaseRtdbUrl.collectAsState()
+            val turnUrl by viewModel.turnUrl.collectAsState()
+            val turnUsername by viewModel.turnUsername.collectAsState()
+            val turnPassword by viewModel.turnPassword.collectAsState()
             val peers by viewModel.discoveredPeers.collectAsState()
             val contacts by viewModel.contacts.collectAsState()
             val history by viewModel.callHistory.collectAsState()
@@ -165,6 +170,7 @@ class MainActivity : AppCompatActivity() {
                         composable("home") {
                             HomeScreen(
                                 localIp = localIp,
+                                connectionRoute = connectionRoute,
                                 discoveredPeers = peers,
                                 contacts = contacts,
                                 callHistory = history,
@@ -237,6 +243,10 @@ class MainActivity : AppCompatActivity() {
                                 videoPreset = videoPreset,
                                 thermalGuardEnabled = thermalGuard,
                                 fingerprint = viewModel.selfFingerprint,
+                                firebaseRtdbUrl = firebaseRtdbUrl,
+                                turnUrl = turnUrl,
+                                turnUsername = turnUsername,
+                                turnPassword = turnPassword,
                                 availableUpdate = availableUpdate,
                                 updateDownloadState = updateDownloadState,
                                 onBack = { navController.popBackStack() },
@@ -244,6 +254,9 @@ class MainActivity : AppCompatActivity() {
                                 onDarkModeChanged = { viewModel.setDarkMode(it) },
                                 onVideoPresetChanged = { viewModel.setVideoPreset(it) },
                                 onThermalGuardChanged = { viewModel.setThermalGuard(it) },
+                                onSaveExternalNetwork = { rtdb, turn, user, pass ->
+                                    viewModel.saveExternalNetworkSettings(rtdb, turn, user, pass)
+                                },
                                 onCheckUpdates = { viewModel.checkForUpdates() },
                                 onDownloadUpdate = { viewModel.downloadAndInstallUpdate(it) },
                                 onDismissUpdate = { viewModel.dismissUpdateDialog() }

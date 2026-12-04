@@ -181,14 +181,14 @@ export default function App() {
             <div className="p-6 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] space-y-3">
               <Wifi className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
               <h2 className="text-base font-semibold text-slate-900 dark:text-white">
-                02. Offline LAN Discovery &amp; Signaling
+                02. LAN-First &amp; Zero-VPS Firebase Signaling
               </h2>
               <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
-                Combines Android NSD (mDNS) with UDP broadcast discovery on port{' '}
-                <span className="font-mono tabular-nums">45678</span> and an embedded Ktor CIO
-                WebSocket signaling server on port{' '}
-                <span className="font-mono tabular-nums">8443</span>, falling back to external WAN
-                signaling automatically when configured.
+                Prioritizes NSD/UDP discovery on port{' '}
+                <span className="font-mono tabular-nums">45678</span> and embedded Ktor WebSockets
+                on port <span className="font-mono tabular-nums">8443</span>, failing over
+                seamlessly to Firebase RTDB + Google/Cloudflare STUN (and optional TURN) on{' '}
+                <span className="font-mono tabular-nums">4G/5G</span>.
               </p>
             </div>
 

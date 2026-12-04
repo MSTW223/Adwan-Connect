@@ -9,6 +9,7 @@ import android.os.PowerManager
 import android.provider.OpenableColumns
 import com.adwan.connect.domain.model.CallQualityStats
 import com.adwan.connect.domain.model.ChatMessage
+import com.adwan.connect.domain.model.ConnectionRoute
 import com.adwan.connect.domain.model.FileTransferProgress
 import com.adwan.connect.domain.model.MessageType
 import com.adwan.connect.domain.model.SignalingEnvelope
@@ -141,6 +142,7 @@ class AdwanWebRtcManager @Inject constructor(
     private var statsMonitorJob: Job? = null
     private var activePreset: VideoResolutionPreset = VideoResolutionPreset.FHD_1080P
     private var thermalGuardEnabled: Boolean = true
+    private var activeRoute: ConnectionRoute = ConnectionRoute.LAN_LOCAL
     private var prevBytesSent: Long = 0L
     private var prevTimestampMs: Long = 0L
 
@@ -192,15 +194,18 @@ class AdwanWebRtcManager @Inject constructor(
         enableThermalGuard: Boolean,
         isVideoCall: Boolean,
         isCaller: Boolean,
+        turnUrl: String = "",
+        turnUsername: String = "",
+        turnPassword: String = "",
+        initialRoute: ConnectionRoute = ConnectionRoute.LAN_LOCAL,
         onSignalGenerated: (SignalingEnvelope) -> Unit
     ) {
         initializeFactoryIfNeeded()
         activePreset = preset
         thermalGuardEnabled = enableThermalGuard
+        activeRoute = initialRoute
 
-        val iceServers = listOf(
-            PeerConnection.IceServer.builder("stun:stun.l.google.com:19302").createIceServer()
-        )
+        val iceServers = buildIceServers(turnUrl, turnUsername, turnPassword)
         val rtcConfig = PeerConnection.RTCConfiguration(iceServers).apply {
             sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
             continualGatheringPolicy = PeerConnection.ContinualGatheringPolicy.GATHER_CONTINUALLY
@@ -275,6 +280,79 @@ class AdwanWebRtcManager @Inject constructor(
         }
 
         startAdaptiveStatsAndThermalMonitor()
+    }
+
+    private fun buildIceServers(
+        turnUrl: String,
+        turnUsername: String,
+        turnPassword: String
+    ): List<PeerConnection.IceServer> {
+        val servers = mutableListOf(
+            PeerConnection.IceServer.builder("stun:stun.l.google.com:19302").createIceServer(),
+            PeerConnection.IceServer.builder("stun:stun1.l.google.com:19302").createIceServer(),
+            PeerConnection.IceServer.builder("stun:stun2.l.google.com:19302").createIceServer(),
+            PeerConnection.IceServer.builder("stun:stun.cloudflare.com:3478").createIceServer()
+        )
+        val cleanTurn = turnUrl.trim()
+        if (cleanTurn.isNotBlank()) {
+            val builder = PeerConnection.IceServer.builder(cleanTurn)
+            if (turnUsername.isNotBlank()) {
+                builder.setUsername(turnUsername.trim())
+            }
+            if (turnPassword.isNotBlank()) {
+                builder.setPassword(turnPassword)
+            }
+            servers.add(builder.createIceServer())
+        }
+        return servers
+    }
+
+    fun updateConnectionRoute(route: ConnectionRoute) {
+        activeRoute = route
+        _callStats.value = _callStats.value.copy(connectionRoute = route)
+    }
+
+    fun triggerIceRestart(
+        selfUuid: String,
+        selfName: String,
+        selfIp: String,
+        selfPort: Int,
+        selfFingerprint: String,
+        targetPeerUuid: String,
+        isVideoCall: Boolean,
+        onSignalGenerated: (SignalingEnvelope) -> Unit
+    ) {
+        val pc = peerConnection ?: return
+        val constraints = MediaConstraints().apply {
+            mandatory.add(MediaConstraints.KeyValuePair("IceRestart", "true"))
+            mandatory.add(MediaConstraints.KeyValuePair("OfferToReceiveAudio", "true"))
+            mandatory.add(MediaConstraints.KeyValuePair("OfferToReceiveVideo", isVideoCall.toString()))
+        }
+        pc.createOffer(object : SdpObserver {
+            override fun onCreateSuccess(desc: SessionDescription) {
+                val preferredSdp = preferHardwareCodecs(desc.description)
+                val finalDesc = SessionDescription(desc.type, preferredSdp)
+                pc.setLocalDescription(SimpleSdpObserver(), finalDesc)
+                onSignalGenerated(
+                    SignalingEnvelope(
+                        type = SignalingType.SDP_OFFER,
+                        senderUuid = selfUuid,
+                        senderName = selfName,
+                        senderIp = selfIp,
+                        senderPort = selfPort,
+                        senderFingerprint = selfFingerprint,
+                        targetUuid = targetPeerUuid,
+                        sdp = finalDesc.description,
+                        sdpType = finalDesc.type.canonicalForm(),
+                        isVideoCall = isVideoCall
+                    )
+                )
+            }
+
+            override fun onSetSuccess() = Unit
+            override fun onCreateFailure(error: String?) = Unit
+            override fun onSetFailure(error: String?) = Unit
+        }, constraints)
     }
 
     private fun setupAudioTrack() {
@@ -776,7 +854,8 @@ class AdwanWebRtcManager @Inject constructor(
                         rttMs = rttMs,
                         thermalLevel = thermal,
                         activeCodec = "H.264 HW",
-                        isDtlsEncrypted = true
+                        isDtlsEncrypted = true,
+                        connectionRoute = activeRoute
                     )
                 }
             }

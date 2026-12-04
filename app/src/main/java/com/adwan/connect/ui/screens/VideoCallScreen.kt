@@ -52,6 +52,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import com.adwan.connect.R
 import com.adwan.connect.domain.model.CallQualityStats
 import com.adwan.connect.domain.model.ChatMessage
+import com.adwan.connect.domain.model.ConnectionRoute
 import com.adwan.connect.domain.model.FileTransferProgress
 import com.adwan.connect.domain.model.ThermalGuardLevel
 import com.adwan.connect.ui.viewmodel.ActiveCallSession
@@ -138,6 +139,16 @@ fun VideoCallScreen(
                         color = Color(0xFF06D6A0)
                     )
                 }
+                val routeTextRes = when (stats.connectionRoute) {
+                    ConnectionRoute.LAN_LOCAL -> R.string.route_lan_label
+                    ConnectionRoute.INTERNET_RELAY -> R.string.route_internet_label
+                    ConnectionRoute.OFFLINE -> R.string.route_offline_label
+                }
+                Text(
+                    text = stringResource(routeTextRes),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color(0xFF93C5FD)
+                )
             }
 
             Column(horizontalAlignment = Alignment.End) {

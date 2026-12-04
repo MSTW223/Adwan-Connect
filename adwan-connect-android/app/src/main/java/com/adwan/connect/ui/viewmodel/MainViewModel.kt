@@ -16,6 +16,7 @@ import com.adwan.connect.domain.model.CallDirection
 import com.adwan.connect.domain.model.CallQualityStats
 import com.adwan.connect.domain.model.CallRecord
 import com.adwan.connect.domain.model.ChatMessage
+import com.adwan.connect.domain.model.ConnectionRoute
 import com.adwan.connect.domain.model.Contact
 import com.adwan.connect.domain.model.FileTransferProgress
 import com.adwan.connect.domain.model.LocalPeer
@@ -80,6 +81,18 @@ class MainViewModel @Inject constructor(
     private val _thermalGuardEnabled = MutableStateFlow(keyManager.isThermalGuardEnabled())
     val thermalGuardEnabled: StateFlow<Boolean> = _thermalGuardEnabled.asStateFlow()
 
+    private val _firebaseRtdbUrl = MutableStateFlow(keyManager.getFirebaseRtdbUrl())
+    val firebaseRtdbUrl: StateFlow<String> = _firebaseRtdbUrl.asStateFlow()
+
+    private val _turnUrl = MutableStateFlow(keyManager.getTurnUrl())
+    val turnUrl: StateFlow<String> = _turnUrl.asStateFlow()
+
+    private val _turnUsername = MutableStateFlow(keyManager.getTurnUsername())
+    val turnUsername: StateFlow<String> = _turnUsername.asStateFlow()
+
+    private val _turnPassword = MutableStateFlow(keyManager.getTurnPassword())
+    val turnPassword: StateFlow<String> = _turnPassword.asStateFlow()
+
     private val _activeCall = MutableStateFlow<ActiveCallSession?>(null)
     val activeCall: StateFlow<ActiveCallSession?> = _activeCall.asStateFlow()
 
@@ -91,6 +104,7 @@ class MainViewModel @Inject constructor(
 
     val discoveredPeers: StateFlow<List<LocalPeer>> = discoveryRepository.discoveredPeers
     val localIp: StateFlow<String> = discoveryRepository.localIpAddress
+    val connectionRoute: StateFlow<ConnectionRoute> = signalingRepository.activeConnectionRoute
     val contacts: StateFlow<List<Contact>> = contactRepository.observeContacts()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val callHistory: StateFlow<List<CallRecord>> = contactRepository.observeCallHistory()
@@ -105,6 +119,34 @@ class MainViewModel @Inject constructor(
     init {
         observeIncomingSignals()
         observeIncomingDataChannelMessages()
+        observeRouteAndNetworkChanges()
+    }
+
+    private fun observeRouteAndNetworkChanges() {
+        viewModelScope.launch {
+            signalingRepository.activeConnectionRoute.collect { route ->
+                webRtcManager.updateConnectionRoute(route)
+            }
+        }
+        viewModelScope.launch {
+            signalingRepository.networkChangeEvents.collect {
+                discoveryRepository.refreshNetworkInterface()
+                val active = _activeCall.value ?: return@collect
+                webRtcManager.triggerIceRestart(
+                    selfUuid = selfUuid,
+                    selfName = _displayName.value,
+                    selfIp = localIp.value,
+                    selfPort = LocalSignalingService.LOCAL_WS_PORT,
+                    selfFingerprint = selfFingerprint,
+                    targetPeerUuid = active.peerUuid,
+                    isVideoCall = active.isVideoCall
+                ) { reply ->
+                    viewModelScope.launch {
+                        signalingRepository.sendSignal(active.peerIp, active.peerPort, reply)
+                    }
+                }
+            }
+        }
     }
 
     private fun observeIncomingSignals() {
@@ -197,6 +239,12 @@ class MainViewModel @Inject constructor(
 
     fun handleScannedQr(rawQr: String): QrConnectPayload? {
         val payload = qrCodecManager.decodeFromRawQr(rawQr) ?: return null
+        val sharedRtdb = payload.rtdbUrl?.trim()
+        if (!sharedRtdb.isNullOrBlank() && _firebaseRtdbUrl.value.isBlank()) {
+            keyManager.setFirebaseRtdbUrl(sharedRtdb)
+            _firebaseRtdbUrl.value = sharedRtdb
+            signalingRepository.reloadFirebaseSignaling()
+        }
         viewModelScope.launch {
             contactRepository.upsertContact(
                 Contact(
@@ -219,7 +267,8 @@ class MainViewModel @Inject constructor(
                 name = _displayName.value,
                 ip = localIp.value,
                 port = LocalSignalingService.LOCAL_WS_PORT,
-                fp = selfFingerprint
+                fp = selfFingerprint,
+                rtdbUrl = _firebaseRtdbUrl.value.ifBlank { null }
             )
         )
         return qrCodecManager.generateQrBitmap(deepLink, 512)
@@ -253,7 +302,11 @@ class MainViewModel @Inject constructor(
                 preset = _videoPreset.value,
                 enableThermalGuard = _thermalGuardEnabled.value,
                 isVideoCall = isVideo,
-                isCaller = true
+                isCaller = true,
+                turnUrl = _turnUrl.value,
+                turnUsername = _turnUsername.value,
+                turnPassword = _turnPassword.value,
+                initialRoute = connectionRoute.value
             ) { signal ->
                 viewModelScope.launch {
                     signalingRepository.sendSignal(peerIp, peerPort, signal)
@@ -275,7 +328,11 @@ class MainViewModel @Inject constructor(
             preset = _videoPreset.value,
             enableThermalGuard = _thermalGuardEnabled.value,
             isVideoCall = isVideoCall,
-            isCaller = false
+            isCaller = false,
+            turnUrl = _turnUrl.value,
+            turnUsername = _turnUsername.value,
+            turnPassword = _turnPassword.value,
+            initialRoute = connectionRoute.value
         ) { signal ->
             viewModelScope.launch {
                 signalingRepository.sendSignal(peerIp, peerPort, signal)
@@ -378,6 +435,26 @@ class MainViewModel @Inject constructor(
 
     fun setDarkMode(enabled: Boolean) {
         _darkMode.value = enabled
+    }
+
+    fun saveExternalNetworkSettings(
+        rtdbUrl: String,
+        turnUrl: String,
+        turnUsername: String,
+        turnPassword: String
+    ) {
+        val cleanRtdb = rtdbUrl.trim().trimEnd('/')
+        val cleanTurn = turnUrl.trim()
+        val cleanUser = turnUsername.trim()
+        keyManager.setFirebaseRtdbUrl(cleanRtdb)
+        keyManager.setTurnUrl(cleanTurn)
+        keyManager.setTurnUsername(cleanUser)
+        keyManager.setTurnPassword(turnPassword)
+        _firebaseRtdbUrl.value = cleanRtdb
+        _turnUrl.value = cleanTurn
+        _turnUsername.value = cleanUser
+        _turnPassword.value = turnPassword
+        signalingRepository.reloadFirebaseSignaling()
     }
 
     fun checkForUpdates() {

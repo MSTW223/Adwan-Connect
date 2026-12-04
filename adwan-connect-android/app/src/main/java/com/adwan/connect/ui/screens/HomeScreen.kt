@@ -57,6 +57,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.adwan.connect.R
 import com.adwan.connect.domain.model.CallRecord
+import com.adwan.connect.domain.model.ConnectionRoute
 import com.adwan.connect.domain.model.Contact
 import com.adwan.connect.domain.model.LocalPeer
 import java.text.DateFormat
@@ -65,6 +66,7 @@ import java.util.Date
 @Composable
 fun HomeScreen(
     localIp: String,
+    connectionRoute: ConnectionRoute,
     discoveredPeers: List<LocalPeer>,
     contacts: List<Contact>,
     callHistory: List<CallRecord>,
@@ -94,6 +96,21 @@ fun HomeScreen(
                             text = "LAN IP: $localIp",
                             style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Monospace),
                             color = MaterialTheme.colorScheme.primary
+                        )
+                        val routeRes = when (connectionRoute) {
+                            ConnectionRoute.LAN_LOCAL -> R.string.route_lan_label
+                            ConnectionRoute.INTERNET_RELAY -> R.string.route_internet_label
+                            ConnectionRoute.OFFLINE -> R.string.route_offline_label
+                        }
+                        val routeColor = when (connectionRoute) {
+                            ConnectionRoute.LAN_LOCAL -> MaterialTheme.colorScheme.secondary
+                            ConnectionRoute.INTERNET_RELAY -> MaterialTheme.colorScheme.primary
+                            ConnectionRoute.OFFLINE -> MaterialTheme.colorScheme.error
+                        }
+                        Text(
+                            text = stringResource(routeRes),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = routeColor
                         )
                     }
                 },

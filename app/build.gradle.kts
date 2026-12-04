@@ -40,6 +40,11 @@ android {
             "REMOTE_SIGNALING_URL",
             "\"wss://signal.adwanconnect.example/ws\""
         )
+        buildConfigField(
+            "String",
+            "FIREBASE_RTDB_URL",
+            "\"${System.getenv("ADWAN_FIREBASE_RTDB_URL") ?: "https://adwan-connect-default-rtdb.firebaseio.com"}\""
+        )
     }
 
     signingConfigs {

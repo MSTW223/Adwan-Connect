@@ -5,6 +5,7 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
+import com.adwan.connect.BuildConfig
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.security.KeyPairGenerator
 import java.security.KeyStore
@@ -27,6 +28,10 @@ class SecurityKeyManager @Inject constructor(
         private const val KEY_DB_PASSPHRASE_HEX = "db_passphrase_hex"
         private const val KEY_VIDEO_PRESET = "video_preset"
         private const val KEY_THERMAL_GUARD = "thermal_guard_enabled"
+        private const val KEY_FIREBASE_RTDB_URL = "firebase_rtdb_url"
+        private const val KEY_TURN_URL = "turn_server_url"
+        private const val KEY_TURN_USER = "turn_server_user"
+        private const val KEY_TURN_PASS = "turn_server_pass"
         private const val KEYSTORE_ALIAS = "adwan_identity_ecdsa_key"
     }
 
@@ -79,6 +84,33 @@ class SecurityKeyManager @Inject constructor(
 
     fun setThermalGuardEnabled(enabled: Boolean) {
         securePrefs.edit().putBoolean(KEY_THERMAL_GUARD, enabled).apply()
+    }
+
+    fun getFirebaseRtdbUrl(): String {
+        val saved = securePrefs.getString(KEY_FIREBASE_RTDB_URL, null)?.trim()
+        return if (!saved.isNullOrBlank()) saved else BuildConfig.FIREBASE_RTDB_URL
+    }
+
+    fun setFirebaseRtdbUrl(url: String) {
+        securePrefs.edit().putString(KEY_FIREBASE_RTDB_URL, url.trim().trimEnd('/')).apply()
+    }
+
+    fun getTurnUrl(): String = securePrefs.getString(KEY_TURN_URL, "")?.trim() ?: ""
+
+    fun setTurnUrl(url: String) {
+        securePrefs.edit().putString(KEY_TURN_URL, url.trim()).apply()
+    }
+
+    fun getTurnUsername(): String = securePrefs.getString(KEY_TURN_USER, "")?.trim() ?: ""
+
+    fun setTurnUsername(username: String) {
+        securePrefs.edit().putString(KEY_TURN_USER, username.trim()).apply()
+    }
+
+    fun getTurnPassword(): String = securePrefs.getString(KEY_TURN_PASS, "") ?: ""
+
+    fun setTurnPassword(password: String) {
+        securePrefs.edit().putString(KEY_TURN_PASS, password).apply()
     }
 
     fun getOrCreateSqlCipherPassphrase(): ByteArray {

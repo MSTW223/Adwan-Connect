@@ -49,6 +49,7 @@ class LocalSignalingService : Service() {
         val fp = keyManager.getIdentityFingerprint()
 
         signalingRepository.startLocalServer(LOCAL_WS_PORT)
+        signalingRepository.startFirebaseSignaling(uuid)
         discoveryRepository.startDiscovery(uuid, name, LOCAL_WS_PORT, fp)
 
         scope.launch {

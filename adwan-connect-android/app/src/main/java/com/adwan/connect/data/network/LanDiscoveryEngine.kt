@@ -102,6 +102,10 @@ class LanDiscoveryEngine @Inject constructor(
         selfName = myName
     }
 
+    override fun refreshNetworkInterface() {
+        _localIpAddress.value = resolveLocalIpv4Address()
+    }
+
     override fun stopDiscovery() {
         running = false
         udpJobs.forEach { it.cancel() }

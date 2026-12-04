@@ -31,6 +31,12 @@ enum class PeerTransportMode {
     OFFLINE
 }
 
+enum class ConnectionRoute {
+    LAN_LOCAL,
+    INTERNET_RELAY,
+    OFFLINE
+}
+
 enum class ThermalGuardLevel {
     NOMINAL,
     MODERATE_THROTTLE,
@@ -117,7 +123,8 @@ data class CallQualityStats(
     val rttMs: Int = 0,
     val thermalLevel: ThermalGuardLevel = ThermalGuardLevel.NOMINAL,
     val activeCodec: String = "H.264",
-    val isDtlsEncrypted: Boolean = true
+    val isDtlsEncrypted: Boolean = true,
+    val connectionRoute: ConnectionRoute = ConnectionRoute.LAN_LOCAL
 )
 
 @Serializable
@@ -126,7 +133,8 @@ data class QrConnectPayload(
     val name: String,
     val ip: String,
     val port: Int,
-    val fp: String
+    val fp: String,
+    val rtdbUrl: String? = null
 )
 
 @Serializable

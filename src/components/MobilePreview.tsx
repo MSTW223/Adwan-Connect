@@ -19,6 +19,7 @@ import {
 
 type SimScreen = 'home' | 'call' | 'chat' | 'settings';
 type AppLang = 'ar' | 'en' | 'tr';
+type SimRoute = 'lan' | 'internet';
 
 interface LanPeerMock {
   id: string;
@@ -69,6 +70,9 @@ const COPY: Record<
     languageLabel: string;
     updateLabel: string;
     checkUpdates: string;
+    routeLan: string;
+    routeInternet: string;
+    firebaseLabel: string;
   }
 > = {
   ar: {
@@ -82,6 +86,9 @@ const COPY: Record<
     languageLabel: 'لغة التطبيق',
     updateLabel: 'تحديثات التطبيق JSON',
     checkUpdates: 'التحقق من الإصدار',
+    routeLan: 'المسار: محلي (LAN)',
+    routeInternet: 'المسار: إنترنت (Firebase + STUN)',
+    firebaseLabel: 'قناة Firebase Realtime و TURN الاختياري',
   },
   en: {
     dir: 'ltr',
@@ -94,6 +101,9 @@ const COPY: Record<
     languageLabel: 'App Language',
     updateLabel: 'In-App JSON Updater',
     checkUpdates: 'Check for Update',
+    routeLan: 'Route: Local LAN',
+    routeInternet: 'Route: Internet (Firebase + STUN)',
+    firebaseLabel: 'Firebase Realtime DB & Optional TURN',
   },
   tr: {
     dir: 'ltr',
@@ -106,12 +116,16 @@ const COPY: Record<
     languageLabel: 'Uygulama Dili',
     updateLabel: 'Uygulama İçi JSON Güncelleme',
     checkUpdates: 'Güncellemeyi Kontrol Et',
+    routeLan: 'Yol: Yerel Ağ (LAN)',
+    routeInternet: 'Yol: İnternet (Firebase + STUN)',
+    firebaseLabel: 'Firebase Realtime DB ve İsteğe Bağlı TURN',
   },
 };
 
 export function MobilePreview() {
   const [screen, setScreen] = useState<SimScreen>('home');
   const [lang, setLang] = useState<AppLang>('ar');
+  const [routeMode, setRouteMode] = useState<SimRoute>('lan');
   const [selectedPeer, setSelectedPeer] = useState<LanPeerMock>(LAN_PEERS[0]);
   const [micMuted, setMicMuted] = useState(false);
   const [camOff, setCamOff] = useState(false);
@@ -235,6 +249,36 @@ export function MobilePreview() {
           </div>
 
           <div className="space-y-2">
+            <div className="text-xs font-medium text-slate-700 dark:text-slate-300">
+              Connection Route &amp; Network Switch
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setRouteMode('lan')}
+                className={`px-3 py-2 text-xs font-medium rounded-lg transition-colors whitespace-nowrap ${
+                  routeMode === 'lan'
+                    ? 'bg-emerald-600 text-white'
+                    : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+                }`}
+              >
+                Local LAN (Ktor WS)
+              </button>
+              <button
+                type="button"
+                onClick={() => setRouteMode('internet')}
+                className={`px-3 py-2 text-xs font-medium rounded-lg transition-colors whitespace-nowrap ${
+                  routeMode === 'internet'
+                    ? 'bg-blue-600 text-white'
+                    : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+                }`}
+              >
+                4G/5G (Firebase + STUN)
+              </button>
+            </div>
+          </div>
+
+          <div className="space-y-2">
             <div className="flex items-center justify-between text-xs font-medium text-slate-700 dark:text-slate-300">
               <span>Thermal &amp; Bitrate Guard Simulation</span>
               <span className="font-mono tabular-nums text-blue-600 dark:text-blue-400">
@@ -277,7 +321,7 @@ export function MobilePreview() {
         >
           <div className="px-5 pt-3 pb-2 flex items-center justify-between text-[11px] font-mono tabular-nums text-slate-400 bg-slate-950">
             <span>14:05</span>
-            <span>Wi-Fi LAN · 192.168.1.19</span>
+            <span>{routeMode === 'lan' ? 'Wi-Fi LAN · 192.168.1.19' : '5G Cellular · STUN'}</span>
           </div>
 
           {screen === 'home' && (
@@ -312,13 +356,19 @@ export function MobilePreview() {
 
                 <div className="p-3.5 rounded-xl bg-slate-900 border border-slate-800 flex items-center justify-between">
                   <div className="flex items-center gap-2.5">
-                    <Wifi className="w-4 h-4 text-emerald-400 shrink-0" />
+                    <Wifi
+                      className={`w-4 h-4 shrink-0 ${
+                        routeMode === 'lan' ? 'text-emerald-400' : 'text-blue-400'
+                      }`}
+                    />
                     <div>
                       <div className="text-xs font-semibold text-white">
-                        Ktor Signaling Server :8443
+                        {routeMode === 'lan' ? t.routeLan : t.routeInternet}
                       </div>
                       <div className="text-[11px] text-slate-400 font-mono">
-                        NSD + UDP :45678 active
+                        {routeMode === 'lan'
+                          ? 'Ktor WS :8443 · NSD + UDP :45678'
+                          : 'Firebase RTDB SSE · Google & Cloudflare STUN'}
                       </div>
                     </div>
                   </div>
@@ -408,6 +458,9 @@ export function MobilePreview() {
                   <div className="text-[10px] font-mono text-slate-300">
                     H.264 HW · AEC/NS/AGC · {thermalLabel}
                   </div>
+                  <div className="text-[10px] font-medium text-blue-300">
+                    {routeMode === 'lan' ? t.routeLan : t.routeInternet}
+                  </div>
                 </div>
 
                 <div className="w-24 h-32 rounded-xl border border-white/20 bg-slate-800/90 flex flex-col items-center justify-center gap-1 text-[10px] text-slate-300">
@@ -420,7 +473,11 @@ export function MobilePreview() {
                 <div className="text-xs font-mono text-blue-300">
                   {screenSharing ? 'MediaProjection Screen Share Active' : 'Full HD WebRTC Stream'}
                 </div>
-                <div className="text-sm text-slate-300">{selectedPeer.ip}:8443 · DTLS-SRTP</div>
+                <div className="text-sm text-slate-300">
+                  {routeMode === 'lan'
+                    ? `${selectedPeer.ip}:8443 · DTLS-SRTP`
+                    : 'Firebase RTDB · ICE STUN/TURN · DTLS-SRTP'}
+                </div>
               </div>
 
               <div className="p-3 rounded-2xl bg-slate-900/90 border border-slate-800 flex items-center justify-between gap-2">
@@ -580,6 +637,16 @@ export function MobilePreview() {
                         {code.toUpperCase()}
                       </button>
                     ))}
+                  </div>
+                </div>
+
+                <div className="p-4 rounded-xl bg-slate-900 border border-slate-800 space-y-2">
+                  <div className="text-xs font-medium text-slate-300">{t.firebaseLabel}</div>
+                  <div className="text-[11px] font-mono text-blue-300 break-all">
+                    https://adwan-connect-default-rtdb.firebaseio.com
+                  </div>
+                  <div className="text-[11px] font-mono text-slate-400">
+                    STUN: stun.l.google.com · stun.cloudflare.com · Optional TURN
                   </div>
                 </div>
 
