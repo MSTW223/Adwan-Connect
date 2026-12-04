@@ -1,0 +1,13 @@
+node_modules/
+dist/
+.DS_Store
+*.local
+.gradle/
+build/
+app/build/
+local.properties
+*.iml
+.idea/
+*.jks
+*.keystore
+keystore.properties

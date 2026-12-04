@@ -1,0 +1,6 @@
+{
+  "name": "Adwan Connect",
+  "description": "Production-ready Native Android Full HD 1080p WebRTC, Offline LAN Discovery, Encrypted P2P Chat, and Jetpack Compose Project Architecture.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
