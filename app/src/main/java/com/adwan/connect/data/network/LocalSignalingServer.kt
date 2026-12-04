@@ -10,15 +10,19 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.plugins.websocket.webSocket
+import io.ktor.server.application.install
 import io.ktor.server.cio.CIO
 import io.ktor.server.cio.CIOApplicationEngine
 import io.ktor.server.engine.EmbeddedServer
 import io.ktor.server.engine.embeddedServer
 import io.ktor.server.routing.routing
 import io.ktor.server.websocket.WebSockets
+import io.ktor.server.websocket.pingPeriod
+import io.ktor.server.websocket.timeout
 import io.ktor.server.websocket.webSocket
 import io.ktor.websocket.Frame
 import io.ktor.websocket.readText
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -56,8 +60,8 @@ class LocalSignalingRepositoryImpl @Inject constructor(
         if (server != null) return
         server = embeddedServer(CIO, port = port, host = "0.0.0.0") {
             install(WebSockets) {
-                pingPeriodMillis = 15_000L
-                timeoutMillis = 30_000L
+                pingPeriod = 15.seconds
+                timeout = 30.seconds
                 maxFrameSize = Long.MAX_VALUE
                 masking = false
             }
