@@ -1,5 +1,11 @@
 package com.adwan.connect.ui.screens
 
+import android.app.NotificationManager
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -16,13 +22,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.SystemUpdate
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -30,7 +34,6 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -39,6 +42,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -46,38 +50,58 @@ import androidx.compose.ui.unit.dp
 import com.adwan.connect.BuildConfig
 import com.adwan.connect.R
 import com.adwan.connect.domain.model.AppUpdateInfo
+import com.adwan.connect.domain.model.FirebaseStatus
 import com.adwan.connect.domain.model.VideoResolutionPreset
 import com.adwan.connect.domain.repository.UpdateDownloadState
-import java.util.Locale
 
 @Composable
 fun SettingsScreen(
     darkMode: Boolean,
     videoPreset: VideoResolutionPreset,
     thermalGuardEnabled: Boolean,
+    ringingTimeoutSec: Int,
     fingerprint: String,
     firebaseRtdbUrl: String,
+    firebaseApiKey: String,
+    firebaseAppId: String,
+    firebaseSenderId: String,
     turnUrl: String,
     turnUsername: String,
     turnPassword: String,
+    firebaseStatus: FirebaseStatus,
     availableUpdate: AppUpdateInfo?,
+    updateCheckError: String?,
     updateDownloadState: UpdateDownloadState?,
     onBack: () -> Unit,
     onLanguageSelected: (String) -> Unit,
     onDarkModeChanged: (Boolean) -> Unit,
     onVideoPresetChanged: (VideoResolutionPreset) -> Unit,
     onThermalGuardChanged: (Boolean) -> Unit,
-    onSaveExternalNetwork: (String, String, String, String) -> Unit,
+    onRingingTimeoutChanged: (Int) -> Unit,
+    onSaveExternalNetwork: (String, String, String, String, String, String, String) -> Unit,
     onCheckUpdates: () -> Unit,
     onDownloadUpdate: (AppUpdateInfo) -> Unit,
     onDismissUpdate: () -> Unit
 ) {
+    val context = LocalContext.current
     var checkedOnce by remember { mutableStateOf(false) }
     var rtdbDraft by remember(firebaseRtdbUrl) { mutableStateOf(firebaseRtdbUrl) }
+    var apiKeyDraft by remember(firebaseApiKey) { mutableStateOf(firebaseApiKey) }
+    var appIdDraft by remember(firebaseAppId) { mutableStateOf(firebaseAppId) }
+    var senderIdDraft by remember(firebaseSenderId) { mutableStateOf(firebaseSenderId) }
     var turnUrlDraft by remember(turnUrl) { mutableStateOf(turnUrl) }
     var turnUserDraft by remember(turnUsername) { mutableStateOf(turnUsername) }
     var turnPassDraft by remember(turnPassword) { mutableStateOf(turnPassword) }
     var networkSavedNotice by remember { mutableStateOf(false) }
+
+    val canUseFullScreenIntent = remember {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            nm.canUseFullScreenIntent()
+        } else {
+            true
+        }
+    }
 
     Scaffold(
         topBar = {
@@ -113,6 +137,46 @@ fun SettingsScreen(
                     }
                     OutlinedButton(onClick = { onLanguageSelected("en") }, modifier = Modifier.weight(1f)) {
                         Text("English")
+                    }
+                }
+            }
+
+            SettingsSectionCard(title = stringResource(R.string.ring_timeout_setting, ringingTimeoutSec)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    listOf(30, 45, 60).forEach { sec ->
+                        OutlinedButton(
+                            onClick = { onRingingTimeoutChanged(sec) },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("${sec}s${if (ringingTimeoutSec == sec) " ✓" else ""}")
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+                Text(
+                    text = stringResource(
+                        if (canUseFullScreenIntent) R.string.lockscreen_permission_ok else R.string.lockscreen_permission_needed
+                    ),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (canUseFullScreenIntent) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.error
+                )
+                if (!canUseFullScreenIntent && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    OutlinedButton(
+                        onClick = {
+                            context.startActivity(
+                                Intent(
+                                    Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,
+                                    Uri.parse("package:${context.packageName}")
+                                )
+                            )
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(stringResource(R.string.grant_permission_btn))
                     }
                 }
             }
@@ -171,6 +235,24 @@ fun SettingsScreen(
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = buildString {
+                        append("RTDB: ").append(if (firebaseStatus.rtdbConnected) "Connected" else "Disconnected")
+                        append(" · Auth: ").append(if (firebaseStatus.isAuthenticated) "OK" else "None")
+                        append(" · FCM: ").append(if (firebaseStatus.hasFcmToken) "Ready" else "Unset")
+                    },
+                    style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Monospace),
+                    color = if (firebaseStatus.rtdbConnected) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.primary
+                )
+                firebaseStatus.lastError?.let { err ->
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = err,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
                 Spacer(modifier = Modifier.height(10.dp))
                 OutlinedTextField(
                     value = rtdbDraft,
@@ -183,6 +265,43 @@ fun SettingsScreen(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
+                Spacer(modifier = Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = apiKeyDraft,
+                    onValueChange = {
+                        apiKeyDraft = it
+                        networkSavedNotice = false
+                    },
+                    label = { Text(stringResource(R.string.firebase_api_key_label)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = appIdDraft,
+                        onValueChange = {
+                            appIdDraft = it
+                            networkSavedNotice = false
+                        },
+                        label = { Text(stringResource(R.string.firebase_app_id_label)) },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = senderIdDraft,
+                        onValueChange = {
+                            senderIdDraft = it
+                            networkSavedNotice = false
+                        },
+                        label = { Text(stringResource(R.string.firebase_sender_id_label)) },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
                 Spacer(modifier = Modifier.height(8.dp))
                 OutlinedTextField(
                     value = turnUrlDraft,
@@ -225,7 +344,15 @@ fun SettingsScreen(
                 Spacer(modifier = Modifier.height(10.dp))
                 Button(
                     onClick = {
-                        onSaveExternalNetwork(rtdbDraft, turnUrlDraft, turnUserDraft, turnPassDraft)
+                        onSaveExternalNetwork(
+                            rtdbDraft,
+                            apiKeyDraft,
+                            appIdDraft,
+                            senderIdDraft,
+                            turnUrlDraft,
+                            turnUserDraft,
+                            turnPassDraft
+                        )
                         networkSavedNotice = true
                     },
                     modifier = Modifier.fillMaxWidth()
@@ -261,7 +388,14 @@ fun SettingsScreen(
                         text = " ${stringResource(R.string.check_updates)} (v${BuildConfig.VERSION_NAME})"
                     )
                 }
-                if (checkedOnce && availableUpdate == null) {
+                if (updateCheckError != null) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = updateCheckError,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                } else if (checkedOnce && availableUpdate == null) {
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
                         text = stringResource(R.string.update_up_to_date),
@@ -271,47 +405,6 @@ fun SettingsScreen(
                 }
             }
         }
-    }
-
-    if (availableUpdate != null) {
-        val lang = Locale.getDefault().language
-        val changelog = when (lang) {
-            "ar" -> availableUpdate.changelogAr
-            "tr" -> availableUpdate.changelogTr
-            else -> availableUpdate.changelogEn
-        }
-        AlertDialog(
-            onDismissRequest = onDismissUpdate,
-            title = { Text(stringResource(R.string.update_available_title, availableUpdate.versionName)) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(changelog, style = MaterialTheme.typography.bodyMedium)
-                    when (updateDownloadState) {
-                        is UpdateDownloadState.Progress -> {
-                            LinearProgressIndicator(
-                                progress = { updateDownloadState.percent / 100f },
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                            Text("${updateDownloadState.percent}%", style = MaterialTheme.typography.labelMedium)
-                        }
-                        is UpdateDownloadState.Failed -> {
-                            Text(updateDownloadState.message, color = MaterialTheme.colorScheme.error)
-                        }
-                        else -> Unit
-                    }
-                }
-            },
-            confirmButton = {
-                Button(onClick = { onDownloadUpdate(availableUpdate) }) {
-                    Text(stringResource(R.string.download_and_install))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = onDismissUpdate) {
-                    Text(stringResource(R.string.cancel))
-                }
-            }
-        )
     }
 }
 

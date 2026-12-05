@@ -2,11 +2,15 @@ package com.adwan.connect.core.webrtc
 
 import android.content.Context
 import android.content.Intent
+import android.media.AudioAttributes as AndroidAudioAttributes
+import android.media.MediaRecorder
 import android.media.projection.MediaProjection
 import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
 import android.provider.OpenableColumns
+import com.adwan.connect.core.audio.AdwanAudioManager
+import com.adwan.connect.domain.model.AudioOutputRoute
 import com.adwan.connect.domain.model.CallQualityStats
 import com.adwan.connect.domain.model.ChatMessage
 import com.adwan.connect.domain.model.ConnectionRoute
@@ -33,6 +37,7 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import org.webrtc.AudioSource
 import org.webrtc.AudioTrack
 import org.webrtc.Camera2Enumerator
 import org.webrtc.CameraVideoCapturer
@@ -94,11 +99,14 @@ private sealed interface DataChannelPacket {
 
 @Singleton
 class AdwanWebRtcManager @Inject constructor(
-    @ApplicationContext private val context: Context
+    @ApplicationContext private val context: Context,
+    private val audioManager: AdwanAudioManager
 ) {
     companion object {
         private const val FILE_CHUNK_SIZE = 48 * 1024
         private const val DATA_CHANNEL_LABEL = "adwan_dtls_p2p_channel"
+        private const val DEFAULT_REMOTE_AUDIO_GAIN = 1.75
+        private const val DEFAULT_LOCAL_AUDIO_GAIN = 1.15
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -110,12 +118,15 @@ class AdwanWebRtcManager @Inject constructor(
     }
 
     private var peerConnectionFactory: PeerConnectionFactory? = null
+    private var audioDeviceModule: JavaAudioDeviceModule? = null
     private var peerConnection: PeerConnection? = null
     private var dataChannel: DataChannel? = null
 
     private var localVideoSource: VideoSource? = null
     private var localVideoTrack: VideoTrack? = null
+    private var localAudioSource: AudioSource? = null
     private var localAudioTrack: AudioTrack? = null
+    private var remoteAudioTrack: AudioTrack? = null
     private var videoCapturer: VideoCapturer? = null
     private var screenCapturer: ScreenCapturerAndroid? = null
     private var surfaceTextureHelper: SurfaceTextureHelper? = null
@@ -139,12 +150,19 @@ class AdwanWebRtcManager @Inject constructor(
     private val _isScreenSharing = MutableStateFlow(false)
     val isScreenSharing: StateFlow<Boolean> = _isScreenSharing.asStateFlow()
 
+    private val _connectedOnce = MutableStateFlow(false)
+    val connectedOnce: StateFlow<Boolean> = _connectedOnce.asStateFlow()
+
+    val selectedAudioRoute: StateFlow<AudioOutputRoute> = audioManager.selectedRoute
+    val availableAudioRoutes: StateFlow<List<AudioOutputRoute>> = audioManager.availableRoutes
+
     private var statsMonitorJob: Job? = null
     private var activePreset: VideoResolutionPreset = VideoResolutionPreset.FHD_1080P
     private var thermalGuardEnabled: Boolean = true
     private var activeRoute: ConnectionRoute = ConnectionRoute.LAN_LOCAL
     private var prevBytesSent: Long = 0L
     private var prevTimestampMs: Long = 0L
+    private var activeCallId: String = ""
 
     private val incomingFileBuffers = mutableMapOf<String, IncomingFileState>()
 
@@ -155,6 +173,7 @@ class AdwanWebRtcManager @Inject constructor(
         var receivedBytes: Long = 0L
     )
 
+    @Synchronized
     fun initializeFactoryIfNeeded() {
         if (peerConnectionFactory != null) return
 
@@ -171,19 +190,31 @@ class AdwanWebRtcManager @Inject constructor(
         )
         val decoderFactory = DefaultVideoDecoderFactory(eglBase.eglBaseContext)
 
-        val audioDeviceModule = JavaAudioDeviceModule.builder(context)
+        val voiceAttrs = AndroidAudioAttributes.Builder()
+            .setUsage(AndroidAudioAttributes.USAGE_VOICE_COMMUNICATION)
+            .setContentType(AndroidAudioAttributes.CONTENT_TYPE_SPEECH)
+            .build()
+
+        val adm = JavaAudioDeviceModule.builder(context)
+            .setAudioSource(MediaRecorder.AudioSource.VOICE_COMMUNICATION)
+            .setAudioAttributes(voiceAttrs)
+            .setSampleRate(48_000)
+            .setUseStereoInput(false)
+            .setUseStereoOutput(false)
             .setUseHardwareAcousticEchoCanceler(true)
             .setUseHardwareNoiseSuppressor(true)
             .createAudioDeviceModule()
+        audioDeviceModule = adm
 
         peerConnectionFactory = PeerConnectionFactory.builder()
-            .setAudioDeviceModule(audioDeviceModule)
+            .setAudioDeviceModule(adm)
             .setVideoEncoderFactory(encoderFactory)
             .setVideoDecoderFactory(decoderFactory)
             .createPeerConnectionFactory()
     }
 
     fun startSession(
+        callId: String,
         selfUuid: String,
         selfName: String,
         selfIp: String,
@@ -200,10 +231,20 @@ class AdwanWebRtcManager @Inject constructor(
         initialRoute: ConnectionRoute = ConnectionRoute.LAN_LOCAL,
         onSignalGenerated: (SignalingEnvelope) -> Unit
     ) {
+        // Prevent duplicate audio/PeerConnection sessions if a previous call hadn't fully torn down
+        if (peerConnection != null) {
+            endSession()
+        }
+
         initializeFactoryIfNeeded()
+        activeCallId = callId
         activePreset = preset
         thermalGuardEnabled = enableThermalGuard
         activeRoute = initialRoute
+        _connectedOnce.value = false
+
+        // Engage MODE_IN_COMMUNICATION, Voice Call audio focus, floor volume calibration, & BT/Speaker routing
+        audioManager.startCallAudioSession(preferSpeakerInitially = isVideoCall)
 
         val iceServers = buildIceServers(turnUrl, turnUsername, turnPassword)
         val rtcConfig = PeerConnection.RTCConfiguration(iceServers).apply {
@@ -220,6 +261,7 @@ class AdwanWebRtcManager @Inject constructor(
                     onSignalGenerated(
                         SignalingEnvelope(
                             type = SignalingType.ICE_CANDIDATE,
+                            callId = activeCallId,
                             senderUuid = selfUuid,
                             senderName = selfName,
                             senderIp = selfIp,
@@ -228,33 +270,33 @@ class AdwanWebRtcManager @Inject constructor(
                             targetUuid = targetPeerUuid,
                             iceCandidateSdp = candidate.sdp,
                             iceSdpMid = candidate.sdpMid,
-                            iceSdpMLineIndex = candidate.sdpMLineIndex
+                            iceSdpMLineIndex = candidate.sdpMLineIndex,
+                            isVideoCall = isVideoCall
                         )
                     )
                 }
 
                 override fun onTrack(transceiver: RtpTransceiver?) {
-                    val track = transceiver?.receiver?.track()
-                    if (track is VideoTrack) {
-                        track.setEnabled(true)
-                        _remoteVideoTrack.value = track
-                    }
+                    handleRemoteTrack(transceiver?.receiver?.track())
                 }
 
                 override fun onAddTrack(receiver: RtpReceiver?, mediaStreams: Array<out MediaStream>?) {
-                    val track = receiver?.track()
-                    if (track is VideoTrack) {
-                        track.setEnabled(true)
-                        _remoteVideoTrack.value = track
-                    }
+                    handleRemoteTrack(receiver?.track())
                 }
 
                 override fun onDataChannel(dc: DataChannel) {
                     attachDataChannel(dc)
                 }
 
+                override fun onIceConnectionChange(state: PeerConnection.IceConnectionState?) {
+                    if (state == PeerConnection.IceConnectionState.CONNECTED ||
+                        state == PeerConnection.IceConnectionState.COMPLETED
+                    ) {
+                        _connectedOnce.value = true
+                    }
+                }
+
                 override fun onSignalingChange(state: PeerConnection.SignalingState?) = Unit
-                override fun onIceConnectionChange(state: PeerConnection.IceConnectionState?) = Unit
                 override fun onIceConnectionReceivingChange(receiving: Boolean) = Unit
                 override fun onIceGatheringChange(state: PeerConnection.IceGatheringState?) = Unit
                 override fun onIceCandidatesRemoved(candidates: Array<out IceCandidate>?) = Unit
@@ -275,11 +317,25 @@ class AdwanWebRtcManager @Inject constructor(
                 attachDataChannel(it)
             }
             createAndSendOffer(
-                selfUuid, selfName, selfIp, selfPort, selfFingerprint, targetPeerUuid, isVideoCall, onSignalGenerated
+                callId, selfUuid, selfName, selfIp, selfPort, selfFingerprint, targetPeerUuid, isVideoCall, onSignalGenerated
             )
         }
 
         startAdaptiveStatsAndThermalMonitor()
+    }
+
+    private fun handleRemoteTrack(track: org.webrtc.MediaStreamTrack?) {
+        when (track) {
+            is VideoTrack -> {
+                track.setEnabled(true)
+                _remoteVideoTrack.value = track
+            }
+            is AudioTrack -> {
+                track.setEnabled(true)
+                runCatching { track.setVolume(DEFAULT_REMOTE_AUDIO_GAIN) }
+                remoteAudioTrack = track
+            }
+        }
     }
 
     private fun buildIceServers(
@@ -309,7 +365,27 @@ class AdwanWebRtcManager @Inject constructor(
 
     fun updateConnectionRoute(route: ConnectionRoute) {
         activeRoute = route
-        _callStats.value = _callStats.value.copy(connectionRoute = route)
+        _callStats.value = _callStats.value.copy(
+            connectionRoute = route,
+            audioOutputRoute = audioManager.selectedRoute.value
+        )
+    }
+
+    fun toggleSpeakerphone(): AudioOutputRoute {
+        val next = audioManager.toggleSpeaker()
+        _callStats.value = _callStats.value.copy(audioOutputRoute = next)
+        return next
+    }
+
+    fun selectAudioOutputRoute(route: AudioOutputRoute) {
+        audioManager.selectRoute(route)
+        _callStats.value = _callStats.value.copy(audioOutputRoute = route)
+    }
+
+    fun cycleAudioRoute(): AudioOutputRoute {
+        val next = audioManager.cycleBluetoothOrEarpiece()
+        _callStats.value = _callStats.value.copy(audioOutputRoute = next)
+        return next
     }
 
     fun triggerIceRestart(
@@ -330,12 +406,13 @@ class AdwanWebRtcManager @Inject constructor(
         }
         pc.createOffer(object : SdpObserver {
             override fun onCreateSuccess(desc: SessionDescription) {
-                val preferredSdp = preferHardwareCodecs(desc.description)
+                val preferredSdp = optimizeMediaSdp(desc.description)
                 val finalDesc = SessionDescription(desc.type, preferredSdp)
                 pc.setLocalDescription(SimpleSdpObserver(), finalDesc)
                 onSignalGenerated(
                     SignalingEnvelope(
                         type = SignalingType.SDP_OFFER,
+                        callId = activeCallId,
                         senderUuid = selfUuid,
                         senderName = selfName,
                         senderIp = selfIp,
@@ -361,11 +438,15 @@ class AdwanWebRtcManager @Inject constructor(
             mandatory.add(MediaConstraints.KeyValuePair("googEchoCancellation", "true"))
             mandatory.add(MediaConstraints.KeyValuePair("googNoiseSuppression", "true"))
             mandatory.add(MediaConstraints.KeyValuePair("googAutoGainControl", "true"))
+            mandatory.add(MediaConstraints.KeyValuePair("googAutoGainControl2", "true"))
             mandatory.add(MediaConstraints.KeyValuePair("googHighpassFilter", "true"))
+            mandatory.add(MediaConstraints.KeyValuePair("googTypingNoiseDetection", "true"))
         }
-        val audioSource = factory.createAudioSource(audioConstraints)
-        localAudioTrack = factory.createAudioTrack("ADWAN_AUDIO_0", audioSource)?.apply {
+        val source = factory.createAudioSource(audioConstraints)
+        localAudioSource = source
+        localAudioTrack = factory.createAudioTrack("ADWAN_AUDIO_0", source)?.apply {
             setEnabled(true)
+            runCatching { setVolume(DEFAULT_LOCAL_AUDIO_GAIN) }
             peerConnection?.addTrack(this, listOf("ADWAN_STREAM"))
         }
     }
@@ -413,6 +494,7 @@ class AdwanWebRtcManager @Inject constructor(
 
     fun toggleMicrophone(muted: Boolean) {
         localAudioTrack?.setEnabled(!muted)
+        audioDeviceModule?.setMicrophoneMute(muted)
     }
 
     fun toggleCamera(enabled: Boolean) {
@@ -466,6 +548,7 @@ class AdwanWebRtcManager @Inject constructor(
     }
 
     private fun createAndSendOffer(
+        callId: String,
         selfUuid: String,
         selfName: String,
         selfIp: String,
@@ -481,12 +564,13 @@ class AdwanWebRtcManager @Inject constructor(
         }
         peerConnection?.createOffer(object : SdpObserver {
             override fun onCreateSuccess(desc: SessionDescription) {
-                val preferredSdp = preferHardwareCodecs(desc.description)
+                val preferredSdp = optimizeMediaSdp(desc.description)
                 val finalDesc = SessionDescription(desc.type, preferredSdp)
                 peerConnection?.setLocalDescription(SimpleSdpObserver(), finalDesc)
                 onSignalGenerated(
                     SignalingEnvelope(
                         type = SignalingType.SDP_OFFER,
+                        callId = callId,
                         senderUuid = selfUuid,
                         senderName = selfName,
                         senderIp = selfIp,
@@ -518,17 +602,21 @@ class AdwanWebRtcManager @Inject constructor(
         when (envelope.type) {
             SignalingType.SDP_OFFER -> {
                 val rawSdp = envelope.sdp ?: return
-                val desc = SessionDescription(SessionDescription.Type.OFFER, preferHardwareCodecs(rawSdp))
+                val desc = SessionDescription(SessionDescription.Type.OFFER, optimizeMediaSdp(rawSdp))
                 peerConnection?.setRemoteDescription(object : SdpObserver {
                     override fun onSetSuccess() {
-                        val constraints = MediaConstraints()
+                        val constraints = MediaConstraints().apply {
+                            mandatory.add(MediaConstraints.KeyValuePair("OfferToReceiveAudio", "true"))
+                            mandatory.add(MediaConstraints.KeyValuePair("OfferToReceiveVideo", envelope.isVideoCall.toString()))
+                        }
                         peerConnection?.createAnswer(object : SdpObserver {
                             override fun onCreateSuccess(answer: SessionDescription) {
-                                val finalAnswer = SessionDescription(answer.type, preferHardwareCodecs(answer.description))
+                                val finalAnswer = SessionDescription(answer.type, optimizeMediaSdp(answer.description))
                                 peerConnection?.setLocalDescription(SimpleSdpObserver(), finalAnswer)
                                 onSignalGenerated(
                                     SignalingEnvelope(
                                         type = SignalingType.SDP_ANSWER,
+                                        callId = envelope.callId.ifBlank { activeCallId },
                                         senderUuid = selfUuid,
                                         senderName = selfName,
                                         senderIp = selfIp,
@@ -554,7 +642,7 @@ class AdwanWebRtcManager @Inject constructor(
 
             SignalingType.SDP_ANSWER -> {
                 val rawSdp = envelope.sdp ?: return
-                val desc = SessionDescription(SessionDescription.Type.ANSWER, preferHardwareCodecs(rawSdp))
+                val desc = SessionDescription(SessionDescription.Type.ANSWER, optimizeMediaSdp(rawSdp))
                 peerConnection?.setRemoteDescription(SimpleSdpObserver(), desc)
             }
 
@@ -569,10 +657,15 @@ class AdwanWebRtcManager @Inject constructor(
         }
     }
 
-    private fun preferHardwareCodecs(sdp: String): String {
-        val lines = sdp.split("\r\n").toMutableList()
+    /**
+     * Tunes both Opus audio parameters (48kHz fullband bitrate + in-band FEC for cellular loss resilience)
+     * and hardware video codecs (H.264 / VP9).
+     */
+    private fun optimizeMediaSdp(sdp: String): String {
+        val withOpus = tuneOpusAudioFmtp(sdp)
+        val lines = withOpus.split("\r\n").toMutableList()
         val mVideoIndex = lines.indexOfFirst { it.startsWith("m=video ") }
-        if (mVideoIndex == -1) return sdp
+        if (mVideoIndex == -1) return withOpus
 
         val preferredPayloads = mutableListOf<String>()
         val regex = Regex("^a=rtpmap:(\\d+) (H264|VP9)/\\d+", RegexOption.IGNORE_CASE)
@@ -582,14 +675,38 @@ class AdwanWebRtcManager @Inject constructor(
                 preferredPayloads.add(match.groupValues[1])
             }
         }
-        if (preferredPayloads.isEmpty()) return sdp
+        if (preferredPayloads.isEmpty()) return withOpus
 
         val parts = lines[mVideoIndex].split(" ").toMutableList()
-        if (parts.size <= 3) return sdp
+        if (parts.size <= 3) return withOpus
         val header = parts.take(3)
         val payloads = parts.drop(3)
         val reordered = preferredPayloads.filter { it in payloads } + payloads.filterNot { it in preferredPayloads }
         lines[mVideoIndex] = (header + reordered).joinToString(" ")
+        return lines.joinToString("\r\n")
+    }
+
+    private fun tuneOpusAudioFmtp(sdp: String): String {
+        val lines = sdp.split("\r\n").toMutableList()
+        val opusRtpmapRegex = Regex("^a=rtpmap:(\\d+) opus/48000/2", RegexOption.IGNORE_CASE)
+        val opusPayload = lines.firstNotNullOfOrNull { line ->
+            opusRtpmapRegex.find(line)?.groupValues?.get(1)
+        } ?: return sdp
+
+        val fmtpPrefix = "a=fmtp:$opusPayload "
+        val idx = lines.indexOfFirst { it.startsWith(fmtpPrefix) }
+        val tunedParams = "minptime=10;useinbandfec=1;usedtx=0;maxaveragebitrate=48000"
+        if (idx != -1) {
+            val current = lines[idx].removePrefix(fmtpPrefix)
+            if (!current.contains("maxaveragebitrate=")) {
+                lines[idx] = "$fmtpPrefix$current;$tunedParams"
+            }
+        } else {
+            val rtpmapIdx = lines.indexOfFirst { it.startsWith("a=rtpmap:$opusPayload ") }
+            if (rtpmapIdx != -1) {
+                lines.add(rtpmapIdx + 1, "$fmtpPrefix$tunedParams")
+            }
+        }
         return lines.joinToString("\r\n")
     }
 
@@ -853,9 +970,10 @@ class AdwanWebRtcManager @Inject constructor(
                         packetLossPercent = lossPct,
                         rttMs = rttMs,
                         thermalLevel = thermal,
-                        activeCodec = "H.264 HW",
+                        activeCodec = "H.264 HW · Opus 48kHz",
                         isDtlsEncrypted = true,
-                        connectionRoute = activeRoute
+                        connectionRoute = activeRoute,
+                        audioOutputRoute = audioManager.selectedRoute.value
                     )
                 }
             }
@@ -889,18 +1007,43 @@ class AdwanWebRtcManager @Inject constructor(
         }
     }
 
+    @Synchronized
     fun endSession() {
         statsMonitorJob?.cancel()
+        statsMonitorJob = null
         stopScreenSharing()
+
+        incomingFileBuffers.values.forEach { runCatching { it.fos.close() } }
+        incomingFileBuffers.clear()
+
         runCatching { videoCapturer?.stopCapture() }
         runCatching { videoCapturer?.dispose() }
         videoCapturer = null
+        runCatching { localVideoTrack?.dispose() }
+        localVideoTrack = null
+        runCatching { localVideoSource?.dispose() }
+        localVideoSource = null
         runCatching { surfaceTextureHelper?.dispose() }
         surfaceTextureHelper = null
+
+        runCatching { remoteAudioTrack?.setEnabled(false) }
+        remoteAudioTrack = null
+        runCatching { localAudioTrack?.setEnabled(false) }
+        runCatching { localAudioTrack?.dispose() }
+        localAudioTrack = null
+        runCatching { localAudioSource?.dispose() }
+        localAudioSource = null
+
         runCatching { dataChannel?.close() }
         dataChannel = null
         runCatching { peerConnection?.close() }
+        runCatching { peerConnection?.dispose() }
         peerConnection = null
+        videoSender = null
+
+        audioManager.releaseAudioSession()
+        activeCallId = ""
+        _connectedOnce.value = false
         _remoteVideoTrack.value = null
         _localVideoTrackFlow.value = null
     }

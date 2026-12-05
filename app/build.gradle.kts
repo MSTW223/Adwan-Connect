@@ -24,8 +24,8 @@ android {
         applicationId = "com.adwan.connect"
         minSdk = 26
         targetSdk = 35
-        versionCode = 100
-        versionName = "1.0.0"
+        versionCode = 101
+        versionName = "1.1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
@@ -33,7 +33,12 @@ android {
         buildConfigField(
             "String",
             "UPDATE_MANIFEST_URL",
-            "\"https://releases.adwanconnect.local/version.json\""
+            "\"${System.getenv("ADWAN_UPDATE_MANIFEST_URL") ?: "https://github.com/MSTW223/Adwan-Connect/releases/latest/download/update.json"}\""
+        )
+        buildConfigField(
+            "String",
+            "UPDATE_FALLBACK_URL",
+            "\"https://raw.githubusercontent.com/MSTW223/Adwan-Connect/main/update.json\""
         )
         buildConfigField(
             "String",
@@ -44,6 +49,26 @@ android {
             "String",
             "FIREBASE_RTDB_URL",
             "\"${System.getenv("ADWAN_FIREBASE_RTDB_URL") ?: "https://adwan-connect-default-rtdb.firebaseio.com"}\""
+        )
+        buildConfigField(
+            "String",
+            "FIREBASE_API_KEY",
+            "\"${System.getenv("ADWAN_FIREBASE_API_KEY") ?: ""}\""
+        )
+        buildConfigField(
+            "String",
+            "FIREBASE_APP_ID",
+            "\"${System.getenv("ADWAN_FIREBASE_APP_ID") ?: ""}\""
+        )
+        buildConfigField(
+            "String",
+            "FIREBASE_PROJECT_ID",
+            "\"${System.getenv("ADWAN_FIREBASE_PROJECT_ID") ?: "adwan-connect"}\""
+        )
+        buildConfigField(
+            "String",
+            "FIREBASE_SENDER_ID",
+            "\"${System.getenv("ADWAN_FIREBASE_SENDER_ID") ?: ""}\""
         )
     }
 
@@ -68,7 +93,11 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
-            signingConfig = signingConfigs.getByName("release")
+            val hasSigning = file(keystoreProperties.getProperty("storeFile", "app/release-keystore.jks")).exists() ||
+                file("release-keystore.jks").exists()
+            if (hasSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -118,6 +147,7 @@ dependencies {
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.work.runtime.ktx)
 
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.ui)
@@ -143,6 +173,11 @@ dependencies {
 
     implementation(libs.stream.webrtc.android)
 
+    implementation(platform(libs.firebase.bom))
+    implementation(libs.firebase.auth)
+    implementation(libs.firebase.messaging)
+    implementation(libs.firebase.database)
+
     implementation(libs.ktor.server.core)
     implementation(libs.ktor.server.cio)
     implementation(libs.ktor.server.websockets)
@@ -157,4 +192,8 @@ dependencies {
     implementation(libs.mlkit.barcode.scanning)
     implementation(libs.zxing.core)
     implementation(libs.coil.compose)
+
+    testImplementation(libs.junit)
+    testImplementation(libs.kotlinx.coroutines.test)
+    testImplementation(libs.json)
 }

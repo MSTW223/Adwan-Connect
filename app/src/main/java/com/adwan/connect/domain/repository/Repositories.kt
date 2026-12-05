@@ -5,6 +5,7 @@ import com.adwan.connect.domain.model.CallRecord
 import com.adwan.connect.domain.model.ChatMessage
 import com.adwan.connect.domain.model.ConnectionRoute
 import com.adwan.connect.domain.model.Contact
+import com.adwan.connect.domain.model.FirebaseStatus
 import com.adwan.connect.domain.model.LocalPeer
 import com.adwan.connect.domain.model.SignalingEnvelope
 import kotlinx.coroutines.flow.Flow
@@ -39,20 +40,22 @@ interface SignalingRepository {
     val isHybridServerConnected: StateFlow<Boolean>
     val activeConnectionRoute: StateFlow<ConnectionRoute>
     val networkChangeEvents: SharedFlow<Unit>
+    val firebaseStatus: StateFlow<FirebaseStatus>
     fun startLocalServer(port: Int = 8443)
     fun stopLocalServer()
     fun startFirebaseSignaling(selfUuid: String)
     fun reloadFirebaseSignaling()
+    suspend fun registerDevicePresence(selfUuid: String, displayName: String, localIp: String, fcmToken: String?)
     suspend fun sendSignal(targetIp: String, targetPort: Int, envelope: SignalingEnvelope): Boolean
 }
 
 interface UpdaterRepository {
     suspend fun checkForUpdate(): Result<AppUpdateInfo?>
-    fun downloadApk(apkUrl: String, versionName: String): Flow<UpdateDownloadState>
+    fun downloadApk(apkUrl: String, versionName: String, expectedSha256: String = ""): Flow<UpdateDownloadState>
 }
 
 sealed interface UpdateDownloadState {
     data class Progress(val percent: Int, val downloadedBytes: Long, val totalBytes: Long) : UpdateDownloadState
-    data class Completed(val apkFile: File) : UpdateDownloadState
+    data class Completed(val apkFile: File, val signatureVerified: Boolean) : UpdateDownloadState
     data class Failed(val message: String) : UpdateDownloadState
 }

@@ -37,6 +37,21 @@ enum class ConnectionRoute {
     OFFLINE
 }
 
+enum class AudioOutputRoute {
+    EARPIECE,
+    SPEAKER,
+    BLUETOOTH,
+    WIRED_HEADSET
+}
+
+enum class CallLifecycleState {
+    IDLE,
+    OUTGOING_RINGING,
+    INCOMING_RINGING,
+    CONNECTING,
+    CONNECTED
+}
+
 enum class ThermalGuardLevel {
     NOMINAL,
     MODERATE_THROTTLE,
@@ -87,6 +102,29 @@ data class CallRecord(
     val timestampEpochMs: Long
 )
 
+data class IncomingCallInvitation(
+    val callId: String,
+    val peerUuid: String,
+    val peerName: String,
+    val peerIp: String,
+    val peerPort: Int,
+    val peerFingerprint: String,
+    val peerAvatarUri: String? = null,
+    val isVideoCall: Boolean = true,
+    val receivedAtMs: Long = System.currentTimeMillis(),
+    val route: ConnectionRoute = ConnectionRoute.LAN_LOCAL
+)
+
+data class FirebaseStatus(
+    val rtdbConfigured: Boolean = false,
+    val sdkInitialized: Boolean = false,
+    val isAuthenticated: Boolean = false,
+    val firebaseUid: String = "",
+    val hasFcmToken: Boolean = false,
+    val rtdbConnected: Boolean = false,
+    val lastError: String? = null
+)
+
 data class ChatMessage(
     val id: String,
     val peerUuid: String,
@@ -124,7 +162,8 @@ data class CallQualityStats(
     val thermalLevel: ThermalGuardLevel = ThermalGuardLevel.NOMINAL,
     val activeCodec: String = "H.264",
     val isDtlsEncrypted: Boolean = true,
-    val connectionRoute: ConnectionRoute = ConnectionRoute.LAN_LOCAL
+    val connectionRoute: ConnectionRoute = ConnectionRoute.LAN_LOCAL,
+    val audioOutputRoute: AudioOutputRoute = AudioOutputRoute.EARPIECE
 )
 
 @Serializable
@@ -141,28 +180,34 @@ data class QrConnectPayload(
 data class AppUpdateInfo(
     val versionCode: Int,
     val versionName: String,
-    val changelogAr: String,
-    val changelogEn: String,
-    val changelogTr: String,
+    val releaseDate: String = "",
+    val releaseNotes: String = "",
+    val changelogAr: String = "",
+    val changelogEn: String = "",
+    val changelogTr: String = "",
     val apkUrl: String,
-    val sha256Checksum: String
+    val minimumSupportedVersion: Int = 1,
+    val sha256Checksum: String = ""
 )
 
 @Serializable
 data class SignalingEnvelope(
     val type: SignalingType,
+    val callId: String = "",
     val senderUuid: String,
     val senderName: String,
     val senderIp: String,
     val senderPort: Int,
     val senderFingerprint: String,
+    val senderAvatarUri: String? = null,
     val targetUuid: String,
     val sdp: String? = null,
     val sdpType: String? = null,
     val iceCandidateSdp: String? = null,
     val iceSdpMid: String? = null,
     val iceSdpMLineIndex: Int? = null,
-    val isVideoCall: Boolean = true
+    val isVideoCall: Boolean = true,
+    val timestampMs: Long = System.currentTimeMillis()
 )
 
 @Serializable
@@ -170,6 +215,9 @@ enum class SignalingType {
     RING_WAKEUP,
     CALL_ACCEPT,
     CALL_REJECT,
+    CALL_CANCEL,
+    CALL_TIMEOUT,
+    CALL_BUSY,
     CALL_END,
     SDP_OFFER,
     SDP_ANSWER,

@@ -38,10 +38,20 @@
     <string name="stop_screen_share">إيقاف المشاركة</string>
     <string name="in_call_chat">الدردشة الجانبية</string>
     <string name="end_call">إنهاء المكالمة</string>
+    <string name="speakerphone_toggle">مكبر الصوت</string>
+    <string name="audio_route_toggle">مخرج الصوت</string>
+    <string name="audio_route_earpiece">سماعة الأذن</string>
+    <string name="audio_route_speaker">مكبر الصوت</string>
+    <string name="audio_route_bluetooth">بلوتوث</string>
+    <string name="audio_route_wired">سماعة الرأس</string>
+    <string name="call_status_ringing">جارٍ الرنين…</string>
+    <string name="call_status_connecting">جارٍ ربط الصوت والفيديو…</string>
+    <string name="incoming_video_call_status">مكالمة فيديو واردة مشفرة</string>
+    <string name="incoming_audio_call_status">مكالمة صوتية واردة مشفرة</string>
     <string name="dtls_encrypted_badge">مشفر بـ DTLS-SRTP</string>
     <string name="thermal_nominal">الحرارة: مستقرة</string>
     <string name="thermal_throttled">الحماية الحرارية: تخفيض تلقائي إلى 720p</string>
-    <string name="incoming_call_subtitle">مكالمة محلية مشفرة P2P</string>
+    <string name="incoming_call_subtitle">مكالمة مشفرة P2P</string>
     <string name="accept">رد</string>
     <string name="decline">رفض</string>
 
@@ -58,10 +68,17 @@
     <string name="thermal_guard_setting">الحماية الحرارية وتكيّف الجودة التلقائي</string>
     <string name="thermal_guard_desc">يخفض معدل الإطارات أو الدقة مؤقتاً عند ارتفاع حرارة المعالج أو ضعف الشبكة</string>
     <string name="dark_mode_setting">الوضع الليلي</string>
+    <string name="ring_timeout_setting">مهلة رنين المكالمة الواردة (%1$d ثانية)</string>
+    <string name="lockscreen_permission_needed">فعّل إذن العرض بملء الشاشة لظهور المكالمات على القفل</string>
+    <string name="lockscreen_permission_ok">إذن عرض المكالمة على شاشة القفل مفعّل</string>
+    <string name="grant_permission_btn">فتح إعدادات الإذن</string>
     <string name="check_updates">التحقق من التحديثات</string>
     <string name="update_available_title">يتوفر تحديث جديد (%1$s)</string>
     <string name="update_up_to_date">تطبيقك محدّث إلى أحدث إصدار.</string>
-    <string name="download_and_install">تحميل وتثبيت</string>
+    <string name="update_now">تحديث الآن</string>
+    <string name="update_later">لاحقاً</string>
+    <string name="download_and_install">تحديث الآن</string>
+    <string name="grant_install_permission">السماح بتثبيت التحديثات لهذا التطبيق</string>
     <string name="cancel">إلغاء</string>
 
     <string name="notification_channel_active_call">المكالمات الجارية</string>
@@ -75,13 +92,16 @@
     <string name="route_internet_label">المسار: إنترنت (Firebase + STUN)</string>
     <string name="route_offline_label">المسار: غير متصل</string>
     <string name="external_signaling_title">الاتصال الخارجي و 4G/5G (Firebase و TURN)</string>
-    <string name="external_signaling_desc">استخدم قاعدة بيانات Firebase Realtime كقناة إشارات مجانية عند اختلاف الشبكة، مع خيار إضافة خادم TURN يدوياً.</string>
+    <string name="external_signaling_desc">ربط Firebase Realtime Database والمصادقة وإشعارات FCM عند اختلاف الشبكة، مع خيار إضافة خادم TURN يدوياً.</string>
     <string name="firebase_rtdb_label">رابط Firebase Realtime Database</string>
-    <string name="firebase_rtdb_hint">https://your-project-default-rtdb.firebaseio.com</string>
+    <string name="firebase_rtdb_hint">https://adwan-connect-default-rtdb.firebaseio.com</string>
+    <string name="firebase_api_key_label">مفتاح Firebase Web API (للمصادقة و FCM)</string>
+    <string name="firebase_app_id_label">معرف التطبيق Firebase App ID (اختياري لـ FCM)</string>
+    <string name="firebase_sender_id_label">معرف المرسل Sender ID (اختياري لـ FCM)</string>
     <string name="turn_server_label">خادم TURN اختياري (URL)</string>
     <string name="turn_server_hint">turn:relay.example.com:3478</string>
     <string name="turn_user_label">اسم مستخدم TURN (اختياري)</string>
     <string name="turn_pass_label">كلمة مرور TURN (اختياري)</string>
-    <string name="save_network_settings">حفظ إعدادات الشبكة</string>
+    <string name="save_network_settings">حفظ ومزامنة إعدادات الشبكة</string>
     <string name="saved_network_toast">تم حفظ الإعدادات وتحديث قناة Firebase</string>
 </resources>

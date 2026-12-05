@@ -7,6 +7,7 @@ import android.net.NetworkCapabilities
 import com.adwan.connect.BuildConfig
 import com.adwan.connect.data.local.SecurityKeyManager
 import com.adwan.connect.domain.model.ConnectionRoute
+import com.adwan.connect.domain.model.FirebaseStatus
 import com.adwan.connect.domain.model.SignalingEnvelope
 import com.adwan.connect.domain.repository.SignalingRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -42,7 +43,8 @@ import kotlin.time.Duration.Companion.seconds
 class LocalSignalingRepositoryImpl @Inject constructor(
     @ApplicationContext private val context: Context,
     private val keyManager: SecurityKeyManager,
-    private val firebaseClient: FirebaseRealtimeSignalingClient
+    private val firebaseClient: FirebaseRealtimeSignalingClient,
+    private val authAndFcmManager: FirebaseAuthAndFcmManager
 ) : SignalingRepository {
 
     private val json = Json { ignoreUnknownKeys = true }
@@ -61,6 +63,8 @@ class LocalSignalingRepositoryImpl @Inject constructor(
 
     private val _networkChangeEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 8)
     override val networkChangeEvents: SharedFlow<Unit> = _networkChangeEvents.asSharedFlow()
+
+    override val firebaseStatus: StateFlow<FirebaseStatus> = authAndFcmManager.status
 
     private var server: EmbeddedServer<CIOApplicationEngine, CIOApplicationEngine.Configuration>? = null
     private var activeSelfUuid: String = ""
@@ -139,13 +143,31 @@ class LocalSignalingRepositoryImpl @Inject constructor(
             _isHybridServerConnected.value = true
             _incomingSignals.emit(envelope)
         }
-        _isHybridServerConnected.value = true
+        _isHybridServerConnected.value = firebaseClient.isConnected.value
     }
 
     override fun reloadFirebaseSignaling() {
         if (activeSelfUuid.isNotBlank()) {
             startFirebaseSignaling(activeSelfUuid)
         }
+    }
+
+    override suspend fun registerDevicePresence(
+        selfUuid: String,
+        displayName: String,
+        localIp: String,
+        fcmToken: String?
+    ) {
+        val rtdbUrl = keyManager.getFirebaseRtdbUrl()
+        if (rtdbUrl.isBlank()) return
+        val resolvedFcm = fcmToken ?: authAndFcmManager.fetchFcmTokenIfAvailable()
+        firebaseClient.registerUserPresence(
+            rtdbBaseUrl = rtdbUrl,
+            selfUuid = selfUuid,
+            displayName = displayName,
+            localIp = localIp,
+            fcmToken = resolvedFcm
+        )
     }
 
     override fun stopLocalServer() {

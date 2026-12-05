@@ -224,20 +224,25 @@ export default function App() {
                   <span className="font-mono text-xs">app/</span> to your GitHub repository root.
                 </li>
                 <li>
-                  Open the <strong className="text-slate-900 dark:text-white">Actions</strong> tab on
-                  GitHub to run <span className="font-mono text-xs">Build Adwan Connect Release APK</span>{' '}
-                  and download the signed <span className="font-mono text-xs">AdwanConnect-Release-APK</span>{' '}
-                  artifact.
+                  Configure repository Secrets (<span className="font-mono text-xs">KEYSTORE_BASE64</span>,{' '}
+                  <span className="font-mono text-xs">ADWAN_KEYSTORE_PASS</span>,{' '}
+                  <span className="font-mono text-xs">ADWAN_KEY_PASS</span>,{' '}
+                  <span className="font-mono text-xs">ADWAN_KEY_ALIAS</span>) so Release APKs match your
+                  original certificate for in-place OTA updates.
+                </li>
+                <li>
+                  Open the <strong className="text-slate-900 dark:text-white">Actions</strong> tab or push
+                  a tag (<span className="font-mono text-xs">v1.1.0</span>) to run unit tests, build{' '}
+                  <span className="font-mono text-xs">app-release.apk</span>, and publish{' '}
+                  <span className="font-mono text-xs">update.json</span> to GitHub Releases.
                 </li>
               </ol>
 
               <div className="pt-2 border-t border-slate-200 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400 space-y-1">
                 <div>
-                  Included build fixes: Hilt plugin resolution mapping in{' '}
-                  <span className="font-mono">settings.gradle.kts</span>, corrected{' '}
-                  <span className="font-mono">androidx.compose.material:material-icons-extended</span>{' '}
-                  Maven group, adaptive mipmap launcher resources, and dot-separated Gradle catalog
-                  accessors.
+                  Included v1.1.0 fixes: Telecom lock-screen ringing,{' '}
+                  <span className="font-mono">AdwanAudioManager</span> voice focus &amp; Opus 48k FEC gain,
+                  Firebase Auth + FCM wakeups, SQLCipher migration, and SHA-256 OTA verification.
                 </div>
               </div>
             </div>

@@ -6,6 +6,8 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.TypeConverter
 import androidx.room.TypeConverters
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import com.adwan.connect.domain.model.CallDirection
 import com.adwan.connect.domain.model.MessageType
 import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
@@ -40,7 +42,18 @@ abstract class AdwanDatabase : RoomDatabase() {
     abstract fun chatMessageDao(): ChatMessageDao
 
     companion object {
-        private const val DB_NAME = "adwan_connect_encrypted.db"
+        const val DB_NAME = "adwan_connect_encrypted.db"
+
+        /**
+         * Explicit forward migration scaffold preserving existing SQLCipher user contacts,
+         * call history, and encrypted chat messages across APK updates.
+         * Never use fallbackToDestructiveMigration().
+         */
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE call_history ADD COLUMN connectionRoute TEXT NOT NULL DEFAULT 'LAN_LOCAL'")
+            }
+        }
 
         fun create(context: Context, keyManager: SecurityKeyManager): AdwanDatabase {
             System.loadLibrary("sqlcipher")
@@ -52,7 +65,7 @@ abstract class AdwanDatabase : RoomDatabase() {
                 DB_NAME
             )
                 .openHelperFactory(factory)
-                .fallbackToDestructiveMigration()
+                .addMigrations(MIGRATION_1_2)
                 .build()
         }
     }

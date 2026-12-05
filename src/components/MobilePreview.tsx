@@ -14,12 +14,14 @@ import {
   ShieldCheck,
   Video,
   VideoOff,
+  Volume2,
   Wifi,
 } from 'lucide-react';
 
-type SimScreen = 'home' | 'call' | 'chat' | 'settings';
+type SimScreen = 'home' | 'incoming' | 'call' | 'chat' | 'settings';
 type AppLang = 'ar' | 'en' | 'tr';
 type SimRoute = 'lan' | 'internet';
+type SimAudioOut = 'earpiece' | 'speaker' | 'bluetooth';
 
 interface LanPeerMock {
   id: string;
@@ -73,6 +75,9 @@ const COPY: Record<
     routeLan: string;
     routeInternet: string;
     firebaseLabel: string;
+    incomingTitle: string;
+    answerBtn: string;
+    declineBtn: string;
   }
 > = {
   ar: {
@@ -89,6 +94,9 @@ const COPY: Record<
     routeLan: 'المسار: محلي (LAN)',
     routeInternet: 'المسار: إنترنت (Firebase + STUN)',
     firebaseLabel: 'قناة Firebase Realtime و TURN الاختياري',
+    incomingTitle: 'مكالمة فيديو مشفرة واردة',
+    answerBtn: 'رد',
+    declineBtn: 'رفض',
   },
   en: {
     dir: 'ltr',
@@ -104,6 +112,9 @@ const COPY: Record<
     routeLan: 'Route: Local LAN',
     routeInternet: 'Route: Internet (Firebase + STUN)',
     firebaseLabel: 'Firebase Realtime DB & Optional TURN',
+    incomingTitle: 'Incoming Encrypted Video Call',
+    answerBtn: 'Answer',
+    declineBtn: 'Decline',
   },
   tr: {
     dir: 'ltr',
@@ -119,6 +130,9 @@ const COPY: Record<
     routeLan: 'Yol: Yerel Ağ (LAN)',
     routeInternet: 'Yol: İnternet (Firebase + STUN)',
     firebaseLabel: 'Firebase Realtime DB ve İsteğe Bağlı TURN',
+    incomingTitle: 'Gelen Şifreli Görüntülü Arama',
+    answerBtn: 'Yanıtla',
+    declineBtn: 'Reddet',
   },
 };
 
@@ -129,6 +143,7 @@ export function MobilePreview() {
   const [selectedPeer, setSelectedPeer] = useState<LanPeerMock>(LAN_PEERS[0]);
   const [micMuted, setMicMuted] = useState(false);
   const [camOff, setCamOff] = useState(false);
+  const [audioOut, setAudioOut] = useState<SimAudioOut>('speaker');
   const [screenSharing, setScreenSharing] = useState(false);
   const [thermalStep, setThermalStep] = useState<0 | 1 | 2>(0);
   const [chatInput, setChatInput] = useState('');
@@ -195,11 +210,12 @@ export function MobilePreview() {
             <div className="text-xs font-medium text-slate-700 dark:text-slate-300">
               Active Screen
             </div>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
               {(
                 [
                   ['home', 'LAN Home'],
-                  ['call', '1080p Call'],
+                  ['incoming', 'Ring Screen'],
+                  ['call', 'Active Call'],
                   ['chat', 'P2P Chat'],
                   ['settings', 'Settings'],
                 ] as const
@@ -447,16 +463,62 @@ export function MobilePreview() {
             </div>
           )}
 
+          {screen === 'incoming' && (
+            <div className="h-[600px] flex flex-col justify-between bg-[#080E1E] px-6 py-10 text-center">
+              <div className="space-y-3 mt-4">
+                <div className="w-24 h-24 mx-auto rounded-full bg-[#1C2541] border-2 border-[#00B4D8] flex items-center justify-center text-2xl font-bold text-[#00B4D8]">
+                  {selectedPeer.name.slice(0, 1)}
+                </div>
+                <div className="text-lg font-bold text-white">{selectedPeer.name}</div>
+                <div className="text-[11px] font-mono text-slate-400">
+                  ID: {selectedPeer.id} · {selectedPeer.fingerprint}
+                </div>
+                <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[#1C2541] text-xs font-semibold text-emerald-400">
+                  <Video className="w-3.5 h-3.5" />
+                  {t.incomingTitle}
+                </div>
+                <div className="text-[11px] text-blue-300">
+                  {routeMode === 'lan' ? t.routeLan : t.routeInternet}
+                </div>
+              </div>
+
+              <div className="flex items-center justify-evenly pb-6">
+                <button
+                  type="button"
+                  onClick={() => setScreen('home')}
+                  className="flex flex-col items-center gap-1.5 text-xs text-red-300"
+                >
+                  <span className="w-14 h-14 rounded-full bg-red-600 hover:bg-red-500 text-white flex items-center justify-center">
+                    <PhoneOff className="w-6 h-6" />
+                  </span>
+                  {t.declineBtn}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setScreen('call')}
+                  className="flex flex-col items-center gap-1.5 text-xs text-emerald-300"
+                >
+                  <span className="w-14 h-14 rounded-full bg-emerald-500 hover:bg-emerald-400 text-slate-950 flex items-center justify-center">
+                    <Phone className="w-6 h-6" />
+                  </span>
+                  {t.answerBtn}
+                </button>
+              </div>
+            </div>
+          )}
+
           {screen === 'call' && (
             <div className="h-[600px] relative flex flex-col justify-between bg-gradient-to-b from-slate-900 via-[#0C1938] to-slate-950 p-4">
               <div className="flex items-start justify-between gap-2">
                 <div className="p-2.5 rounded-lg bg-black/50 border border-white/10 space-y-0.5">
-                  <div className="text-xs font-semibold text-white">{selectedPeer.name}</div>
+                  <div className="text-xs font-semibold text-white">
+                    {selectedPeer.name} · <span className="font-mono text-[#00B4D8]">01:24</span>
+                  </div>
                   <div className="text-[11px] font-mono tabular-nums text-emerald-400">
                     {resolutionLabel} · {bitrateMbps} · {selectedPeer.rttMs} ms
                   </div>
                   <div className="text-[10px] font-mono text-slate-300">
-                    H.264 HW · AEC/NS/AGC · {thermalLabel}
+                    Opus 48k FEC · {audioOut.toUpperCase()} · {thermalLabel}
                   </div>
                   <div className="text-[10px] font-medium text-blue-300">
                     {routeMode === 'lan' ? t.routeLan : t.routeInternet}
@@ -500,6 +562,20 @@ export function MobilePreview() {
                   }`}
                 >
                   {camOff ? <VideoOff className="w-4 h-4" /> : <Video className="w-4 h-4" />}
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setAudioOut((prev) =>
+                      prev === 'earpiece' ? 'speaker' : prev === 'speaker' ? 'bluetooth' : 'earpiece'
+                    )
+                  }
+                  aria-label="Toggle audio output route"
+                  className={`p-3 rounded-xl ${
+                    audioOut === 'speaker' ? 'bg-blue-600 text-white' : 'bg-slate-800 text-slate-200'
+                  }`}
+                >
+                  <Volume2 className="w-4 h-4" />
                 </button>
                 <button
                   type="button"
@@ -668,7 +744,7 @@ export function MobilePreview() {
                   </button>
                   {updateChecked && (
                     <div className="text-[11px] font-mono text-emerald-400">
-                      v1.0.0 (100) is up to date · FileProvider OTA ready
+                      v1.1.0 (101) · GitHub Releases SHA-256 + Cert Verified
                     </div>
                   )}
                 </div>

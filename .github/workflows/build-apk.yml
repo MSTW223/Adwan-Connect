@@ -1,12 +1,21 @@
-name: Build Adwan Connect Release APK
+name: Build & Publish Adwan Connect Release APK
 
 on:
   push:
-    branches: [ main, master ]
+    branches: [ main, master, "repair/*" ]
+    tags: [ "v*" ]
   workflow_dispatch:
+    inputs:
+      publish_release:
+        description: "Publish signed APK and update.json to GitHub Releases"
+        required: false
+        default: "true"
+
+permissions:
+  contents: write
 
 jobs:
-  build-release-apk:
+  verify-and-release-apk:
     runs-on: ubuntu-latest
 
     steps:
@@ -26,46 +35,97 @@ jobs:
             "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
           fi
 
-      - name: Prepare Release Signing Keystore
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+
+      - name: Optional Firebase google-services.json Injection
+        env:
+          GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+        run: |
+          if [ -n "$GOOGLE_SERVICES_JSON_BASE64" ]; then
+            echo "$GOOGLE_SERVICES_JSON_BASE64" | base64 --decode > app/google-services.json
+          fi
+
+      - name: Run Unit Tests
+        run: gradle testReleaseUnitTest --stacktrace
+
+      - name: Validate & Configure Original Release Keystore
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           SECRET_STORE_PASS: ${{ secrets.ADWAN_KEYSTORE_PASS }}
           SECRET_KEY_PASS: ${{ secrets.ADWAN_KEY_PASS }}
           SECRET_KEY_ALIAS: ${{ secrets.ADWAN_KEY_ALIAS }}
         run: |
-          if [ -n "$KEYSTORE_BASE64" ]; then
-            echo "$KEYSTORE_BASE64" | base64 --decode > app/release-keystore.jks
-            echo "ADWAN_KEYSTORE_PASS=$SECRET_STORE_PASS" >> "$GITHUB_ENV"
-            echo "ADWAN_KEY_PASS=${SECRET_KEY_PASS:-$SECRET_STORE_PASS}" >> "$GITHUB_ENV"
-            echo "ADWAN_KEY_ALIAS=${SECRET_KEY_ALIAS:-adwan_release_key}" >> "$GITHUB_ENV"
-          else
-            DEFAULT_PASS="AdwanConnectRelease2026!"
-            keytool -genkeypair \
-              -v \
-              -keystore app/release-keystore.jks \
-              -alias adwan_release_key \
-              -keyalg RSA \
-              -keysize 4096 \
-              -validity 10000 \
-              -storetype PKCS12 \
-              -storepass "$DEFAULT_PASS" \
-              -keypass "$DEFAULT_PASS" \
-              -dname "CN=Adwan Connect, OU=Engineering, O=Adwan Tech, L=Istanbul, C=TR"
-            echo "ADWAN_KEYSTORE_PASS=$DEFAULT_PASS" >> "$GITHUB_ENV"
-            echo "ADWAN_KEY_PASS=$DEFAULT_PASS" >> "$GITHUB_ENV"
-            echo "ADWAN_KEY_ALIAS=adwan_release_key" >> "$GITHUB_ENV"
+          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$SECRET_STORE_PASS" ]; then
+            echo "::error::Missing original signing secrets (KEYSTORE_BASE64 / ADWAN_KEYSTORE_PASS). Refusing to generate a mismatched key that cannot update installed APKs."
+            exit 1
           fi
-
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.10.2'
+          echo "$KEYSTORE_BASE64" | base64 --decode > app/release-keystore.jks
+          echo "ADWAN_KEYSTORE_PASS=$SECRET_STORE_PASS" >> "$GITHUB_ENV"
+          echo "ADWAN_KEY_PASS=${SECRET_KEY_PASS:-$SECRET_STORE_PASS}" >> "$GITHUB_ENV"
+          echo "ADWAN_KEY_ALIAS=${SECRET_KEY_ALIAS:-adwan_release_key}" >> "$GITHUB_ENV"
 
       - name: Build Signed Release APK
+        env:
+          ADWAN_FIREBASE_RTDB_URL: ${{ secrets.ADWAN_FIREBASE_RTDB_URL }}
+          ADWAN_FIREBASE_API_KEY: ${{ secrets.ADWAN_FIREBASE_API_KEY }}
+          ADWAN_FIREBASE_APP_ID: ${{ secrets.ADWAN_FIREBASE_APP_ID }}
+          ADWAN_FIREBASE_PROJECT_ID: ${{ secrets.ADWAN_FIREBASE_PROJECT_ID }}
+          ADWAN_FIREBASE_SENDER_ID: ${{ secrets.ADWAN_FIREBASE_SENDER_ID }}
         run: gradle assembleRelease --stacktrace
 
-      - name: Upload Release APK Artifact
+      - name: Prepare Release Metadata & Checksum
+        id: release_meta
+        run: |
+          APK_PATH=$(find app/build/outputs/apk/release -name "*.apk" | head -n 1)
+          if [ -z "$APK_PATH" ]; then
+            echo "::error::Release APK was not produced."
+            exit 1
+          fi
+          VERSION_NAME=$(grep -m1 'versionName = ' app/build.gradle.kts | sed -E 's/.*"([^"]+)".*/\1/')
+          VERSION_CODE=$(grep -m1 'versionCode = ' app/build.gradle.kts | sed -E 's/.*= ([0-9]+).*/\1/')
+          RELEASE_TAG="v${VERSION_NAME}"
+          TARGET_APK="AdwanConnect-${RELEASE_TAG}.apk"
+          cp "$APK_PATH" "$TARGET_APK"
+          APK_SHA256=$(sha256sum "$TARGET_APK" | awk '{print $1}')
+          RELEASE_DATE=$(date -u +%Y-%m-%d)
+          DOWNLOAD_URL="https://github.com/${{ github.repository }}/releases/download/${RELEASE_TAG}/${TARGET_APK}"
+
+          cat > update.json <<EOF
+          {
+            "versionName": "${VERSION_NAME}",
+            "versionCode": ${VERSION_CODE},
+            "releaseDate": "${RELEASE_DATE}",
+            "releaseNotes": "Incoming call screen, lock-screen Telecom/CallStyle, audio clarity & loudness, Firebase signaling, and verified OTA update fixes.",
+            "changelogAr": "إصلاح شاشة المكالمات الواردة، الرنين على القفل، رفع وضوح الصوت، تحسين إشارات Firebase، وتحديثات APK آمنة.",
+            "changelogEn": "Incoming call lifecycle & lockscreen CallStyle, VoIP audio gain & routing fix, Firebase signaling, and verified in-place OTA updates.",
+            "changelogTr": "Gelen arama ekranı, kilit ekranı CallStyle, ses yüksekliği/Bluetooth yönlendirme ve doğrulanmış OTA güncelleme düzeltmeleri.",
+            "apkUrl": "${DOWNLOAD_URL}",
+            "minimumSupportedVersion": 100,
+            "sha256Checksum": "${APK_SHA256}"
+          }
+          EOF
+
+          echo "tag=${RELEASE_TAG}" >> "$GITHUB_OUTPUT"
+          echo "apk_file=${TARGET_APK}" >> "$GITHUB_OUTPUT"
+
+      - name: Upload Release Artifacts
         uses: actions/upload-artifact@v4
         with:
           name: AdwanConnect-Release-APK
-          path: app/build/outputs/apk/release/*.apk
+          path: |
+            ${{ steps.release_meta.outputs.apk_file }}
+            update.json
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.publish_release == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.release_meta.outputs.tag }}
+          name: Adwan Connect ${{ steps.release_meta.outputs.tag }}
+          body: "Signed Adwan Connect release compatible with existing installed application data."
+          files: |
+            ${{ steps.release_meta.outputs.apk_file }}
+            update.json

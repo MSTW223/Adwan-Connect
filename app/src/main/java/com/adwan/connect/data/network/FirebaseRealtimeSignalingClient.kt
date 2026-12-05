@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
@@ -29,17 +30,29 @@ import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
 
+@Serializable
+private data class UserPresenceRecord(
+    val uuid: String,
+    val displayName: String,
+    val localIp: String,
+    val fcmToken: String? = null,
+    val firebaseUid: String? = null,
+    val updatedAtMs: Long
+)
+
 /**
  * Zero-VPS internet & cellular signaling client backed by Firebase Realtime Database
  * over low-latency HTTP/2 Server-Sent Events (SSE) and REST push/cleanup.
- * Does not require google-services.json and works across Wi-Fi and 4G/5G networks.
+ * Integrates Firebase Auth ID tokens when configured and reports explicit HTTP/rule errors.
  */
 @Singleton
 class FirebaseRealtimeSignalingClient @Inject constructor(
-    baseOkHttpClient: OkHttpClient
+    baseOkHttpClient: OkHttpClient,
+    private val authAndFcmManager: FirebaseAuthAndFcmManager
 ) {
     companion object {
         private const val SIGNAL_NODE = "adwan_signaling"
+        private const val USERS_NODE = "adwan_users"
         private const val MAX_SEEN_KEYS = 256
     }
 
@@ -75,21 +88,7 @@ class FirebaseRealtimeSignalingClient @Inject constructor(
 
     private var onSignalReceived: (suspend (SignalingEnvelope) -> Unit)? = null
 
-    fun normalizeBaseUrl(rawUrl: String): String {
-        val trimmed = rawUrl.trim().trimEnd('/')
-        if (trimmed.isBlank()) return ""
-        val consoleMatch = Regex("""console\.firebase\.google\.com/project/[^/]+/database/([^/]+)""")
-            .find(trimmed)
-        if (consoleMatch != null) {
-            val dbName = consoleMatch.groupValues[1]
-            return "https://$dbName.firebaseio.com"
-        }
-        return if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
-            trimmed
-        } else {
-            "https://$trimmed"
-        }
-    }
+    fun normalizeBaseUrl(rawUrl: String): String = RtdbUrlUtils.normalizeBaseUrl(rawUrl)
 
     fun startListening(
         rtdbBaseUrl: String,
@@ -107,6 +106,7 @@ class FirebaseRealtimeSignalingClient @Inject constructor(
 
         if (normalized.isBlank() || selfUuid.isBlank()) {
             _isConnected.value = false
+            authAndFcmManager.reportRtdbState(false, "Firebase RTDB URL is not configured")
             return
         }
 
@@ -114,7 +114,8 @@ class FirebaseRealtimeSignalingClient @Inject constructor(
             var backoffMs = 1_500L
             while (isActive) {
                 try {
-                    val inboxUrl = "$normalized/$SIGNAL_NODE/$selfUuid.json"
+                    val authToken = authAndFcmManager.getValidIdToken(forceRefresh = false)
+                    val inboxUrl = buildAuthedUrl("$normalized/$SIGNAL_NODE/$selfUuid.json", authToken)
                     val request = Request.Builder()
                         .url(inboxUrl)
                         .header("Accept", "text/event-stream")
@@ -125,10 +126,27 @@ class FirebaseRealtimeSignalingClient @Inject constructor(
                     val call = sseClient.newCall(request)
                     activeSseCall = call
                     call.execute().use { response ->
-                        if (!response.isSuccessful) {
+                        if (response.code == 401 || response.code == 403) {
                             _isConnected.value = false
+                            // Attempt token refresh on auth failure
+                            val refreshed = authAndFcmManager.getValidIdToken(forceRefresh = true)
+                            if (refreshed == null) {
+                                authAndFcmManager.reportRtdbState(
+                                    false,
+                                    "HTTP ${response.code}: Permission denied. Configure Firebase Auth API Key or update RTDB rules."
+                                )
+                            } else {
+                                authAndFcmManager.reportRtdbState(
+                                    false,
+                                    "HTTP ${response.code}: RTDB rejected auth token. Check database.rules.json."
+                                )
+                            }
+                        } else if (!response.isSuccessful) {
+                            _isConnected.value = false
+                            authAndFcmManager.reportRtdbState(false, "RTDB HTTP ${response.code}")
                         } else {
                             _isConnected.value = true
+                            authAndFcmManager.reportRtdbState(true, null)
                             backoffMs = 1_500L
                             val body = response.body
                             if (body != null) {
@@ -162,8 +180,9 @@ class FirebaseRealtimeSignalingClient @Inject constructor(
                             }
                         }
                     }
-                } catch (_: Exception) {
+                } catch (e: Exception) {
                     _isConnected.value = false
+                    authAndFcmManager.reportRtdbState(false, e.localizedMessage ?: "Firebase stream disconnected")
                 }
                 if (!isActive) break
                 delay(backoffMs)
@@ -185,6 +204,43 @@ class FirebaseRealtimeSignalingClient @Inject constructor(
         runCatching { activeSseCall?.cancel() }
         activeSseCall = null
         _isConnected.value = false
+        authAndFcmManager.reportRtdbState(false, null)
+    }
+
+    suspend fun registerUserPresence(
+        rtdbBaseUrl: String,
+        selfUuid: String,
+        displayName: String,
+        localIp: String,
+        fcmToken: String?
+    ): Boolean = withContext(Dispatchers.IO) {
+        val normalized = normalizeBaseUrl(rtdbBaseUrl)
+        if (normalized.isBlank() || selfUuid.isBlank()) return@withContext false
+
+        val token = authAndFcmManager.getValidIdToken(forceRefresh = false)
+        val uid = authAndFcmManager.status.value.firebaseUid.ifBlank { null }
+        val record = UserPresenceRecord(
+            uuid = selfUuid,
+            displayName = displayName,
+            localIp = localIp,
+            fcmToken = fcmToken,
+            firebaseUid = uid,
+            updatedAtMs = System.currentTimeMillis()
+        )
+        runCatching {
+            val payload = json.encodeToString(record).toRequestBody(jsonMediaType)
+            val url = buildAuthedUrl("$normalized/$USERS_NODE/$selfUuid.json", token)
+            val req = Request.Builder().url(url).put(payload).build()
+            restClient.newCall(req).execute().use { resp ->
+                if (resp.isSuccessful) {
+                    authAndFcmManager.reportRtdbState(true, null)
+                    true
+                } else {
+                    authAndFcmManager.reportRtdbState(false, "Presence HTTP ${resp.code}")
+                    false
+                }
+            }
+        }.getOrDefault(false)
     }
 
     suspend fun publishSignal(
@@ -195,15 +251,35 @@ class FirebaseRealtimeSignalingClient @Inject constructor(
         val normalized = normalizeBaseUrl(rtdbBaseUrl)
         if (normalized.isBlank() || targetUuid.isBlank()) return@withContext false
 
-        runCatching {
-            val payload = json.encodeToString(envelope).toRequestBody(jsonMediaType)
-            val url = "$normalized/$SIGNAL_NODE/$targetUuid.json"
+        val token = authAndFcmManager.getValidIdToken(forceRefresh = false)
+        val payload = json.encodeToString(envelope).toRequestBody(jsonMediaType)
+
+        suspend fun attempt(tok: String?): Int = runCatching {
+            val url = buildAuthedUrl("$normalized/$SIGNAL_NODE/$targetUuid.json", tok)
             val request = Request.Builder()
                 .url(url)
                 .post(payload)
                 .build()
-            restClient.newCall(request).execute().use { it.isSuccessful }
-        }.getOrDefault(false)
+            restClient.newCall(request).execute().use { it.code }
+        }.getOrDefault(-1)
+
+        var code = attempt(token)
+        if (code == 401) {
+            val refreshed = authAndFcmManager.getValidIdToken(forceRefresh = true)
+            if (!refreshed.isNullOrBlank()) {
+                code = attempt(refreshed)
+            }
+        }
+        val ok = code in 200..299
+        if (ok) {
+            authAndFcmManager.reportRtdbState(true, null)
+        } else {
+            authAndFcmManager.reportRtdbState(
+                false,
+                if (code > 0) "Signal publish failed (HTTP $code)" else "Signal publish network error"
+            )
+        }
+        ok
     }
 
     private suspend fun handleSseEvent(
@@ -249,12 +325,42 @@ class FirebaseRealtimeSignalingClient @Inject constructor(
 
         scope.launch {
             runCatching {
+                val token = authAndFcmManager.getValidIdToken(forceRefresh = false)
                 val deleteReq = Request.Builder()
-                    .url("$baseUrl/$SIGNAL_NODE/$selfUuid/$pushKey.json")
+                    .url(buildAuthedUrl("$baseUrl/$SIGNAL_NODE/$selfUuid/$pushKey.json", token))
                     .delete()
                     .build()
                 restClient.newCall(deleteReq).execute().close()
             }
+        }
+    }
+
+    fun buildAuthedUrl(baseEndpoint: String, authToken: String?): String =
+        RtdbUrlUtils.buildAuthedUrl(baseEndpoint, authToken)
+}
+
+object RtdbUrlUtils {
+    fun normalizeBaseUrl(rawUrl: String): String {
+        val trimmed = rawUrl.trim().trimEnd('/')
+        if (trimmed.isBlank()) return ""
+        val consoleMatch = Regex("""console\.firebase\.google\.com/project/[^/]+/database/([^/]+)""")
+            .find(trimmed)
+        if (consoleMatch != null) {
+            val dbName = consoleMatch.groupValues[1]
+            return "https://$dbName.firebaseio.com"
+        }
+        return if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
+            trimmed
+        } else {
+            "https://$trimmed"
+        }
+    }
+
+    fun buildAuthedUrl(baseEndpoint: String, authToken: String?): String {
+        return if (!authToken.isNullOrBlank()) {
+            "$baseEndpoint?auth=$authToken"
+        } else {
+            baseEndpoint
         }
     }
 }

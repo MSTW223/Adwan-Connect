@@ -38,10 +38,20 @@
     <string name="stop_screen_share">Paylaşımı Durdur</string>
     <string name="in_call_chat">Görüşme İçi Sohbet</string>
     <string name="end_call">Aramayı Sonlandır</string>
+    <string name="speakerphone_toggle">Hoparlör</string>
+    <string name="audio_route_toggle">Ses Çıkışı</string>
+    <string name="audio_route_earpiece">Ahize</string>
+    <string name="audio_route_speaker">Hoparlör</string>
+    <string name="audio_route_bluetooth">Bluetooth</string>
+    <string name="audio_route_wired">Kulaklık</string>
+    <string name="call_status_ringing">Çalıyor…</string>
+    <string name="call_status_connecting">Ses ve video bağlanıyor…</string>
+    <string name="incoming_video_call_status">Gelen Şifreli Görüntülü Arama</string>
+    <string name="incoming_audio_call_status">Gelen Şifreli Sesli Arama</string>
     <string name="dtls_encrypted_badge">DTLS-SRTP Şifreli</string>
     <string name="thermal_nominal">Sıcaklık: Normal</string>
     <string name="thermal_throttled">Termal Koruma: 720p\'ye düşürüldü</string>
-    <string name="incoming_call_subtitle">Şifreli Yerel P2P Arama</string>
+    <string name="incoming_call_subtitle">Şifreli P2P Arama</string>
     <string name="accept">Yanıtla</string>
     <string name="decline">Reddet</string>
 
@@ -58,10 +68,17 @@
     <string name="thermal_guard_setting">Uyarlanabilir Termal ve Bit Hızı Koruması</string>
     <string name="thermal_guard_desc">İşlemci ısındığında veya ağ zayıfladığında kare hızını otomatik düşürür</string>
     <string name="dark_mode_setting">Karanlık Tema</string>
+    <string name="ring_timeout_setting">Gelen Arama Çalma Süresi (%1$ds)</string>
+    <string name="lockscreen_permission_needed">Kilit ekranında aramalar için Tam Ekran iznini etkinleştirin</string>
+    <string name="lockscreen_permission_ok">Kilit ekranı tam ekran arama izni etkin</string>
+    <string name="grant_permission_btn">İzin Ayarlarını Aç</string>
     <string name="check_updates">Güncellemeleri Denetle</string>
     <string name="update_available_title">Yeni Güncelleme Mevcut (%1$s)</string>
     <string name="update_up_to_date">En güncel sürümü kullanıyorsunuz.</string>
-    <string name="download_and_install">İndir ve Yükle</string>
+    <string name="update_now">Şimdi Güncelle</string>
+    <string name="update_later">Sonra</string>
+    <string name="download_and_install">Şimdi Güncelle</string>
+    <string name="grant_install_permission">Uygulama İçi Güncellemelere İzin Ver</string>
     <string name="cancel">İptal</string>
 
     <string name="notification_channel_active_call">Aktif Aramalar</string>
@@ -75,13 +92,16 @@
     <string name="route_internet_label">Yol: İnternet (Firebase + STUN)</string>
     <string name="route_offline_label">Yol: Çevrimdışı</string>
     <string name="external_signaling_title">İnternet ve 4G/5G Sinyalleşme (Firebase ve TURN)</string>
-    <string name="external_signaling_desc">Farklı ağlar veya hücresel veri için ücretsiz Firebase Realtime Database ve isteğe bağlı TURN sunucusu.</string>
+    <string name="external_signaling_desc">Farklı ağlar için Firebase Realtime Database, kimlik doğrulama / FCM ve isteğe bağlı TURN sunucusu.</string>
     <string name="firebase_rtdb_label">Firebase Realtime Database URL</string>
-    <string name="firebase_rtdb_hint">https://your-project-default-rtdb.firebaseio.com</string>
+    <string name="firebase_rtdb_hint">https://adwan-connect-default-rtdb.firebaseio.com</string>
+    <string name="firebase_api_key_label">Firebase Web API Anahtarı (Auth &amp; FCM için)</string>
+    <string name="firebase_app_id_label">Firebase App ID (FCM için İsteğe Bağlı)</string>
+    <string name="firebase_sender_id_label">Firebase Sender ID (FCM için İsteğe Bağlı)</string>
     <string name="turn_server_label">İsteğe Bağlı TURN Sunucusu</string>
     <string name="turn_server_hint">turn:relay.example.com:3478</string>
     <string name="turn_user_label">TURN Kullanıcı Adı (İsteğe Bağlı)</string>
     <string name="turn_pass_label">TURN Parolası (İsteğe Bağlı)</string>
-    <string name="save_network_settings">Ağ Ayarlarını Kaydet</string>
-    <string name="saved_network_toast">Ağ ayarları kaydedildi ve Firebase eşitlendi</string>
+    <string name="save_network_settings">Ağ Ayarlarını Kaydet ve Eşitle</string>
+    <string name="saved_network_toast">Ağ ayarları kaydedildi ve Firebase bağlanıyor…</string>
 </resources>

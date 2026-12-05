@@ -38,11 +38,21 @@
     <string name="stop_screen_share">Stop Sharing</string>
     <string name="in_call_chat">In-Call Chat</string>
     <string name="end_call">End Call</string>
+    <string name="speakerphone_toggle">Speakerphone</string>
+    <string name="audio_route_toggle">Audio Output</string>
+    <string name="audio_route_earpiece">Earpiece</string>
+    <string name="audio_route_speaker">Speaker</string>
+    <string name="audio_route_bluetooth">Bluetooth</string>
+    <string name="audio_route_wired">Headset</string>
+    <string name="call_status_ringing">Ringing…</string>
+    <string name="call_status_connecting">Connecting audio &amp; video…</string>
+    <string name="incoming_video_call_status">Incoming Encrypted Video Call</string>
+    <string name="incoming_audio_call_status">Incoming Encrypted Voice Call</string>
     <string name="dtls_encrypted_badge">DTLS-SRTP Encrypted</string>
     <string name="thermal_nominal">Thermal: Normal</string>
     <string name="thermal_throttled">Thermal Guard: Scaled to 720p</string>
-    <string name="incoming_call_subtitle">Encrypted Local P2P Call</string>
-    <string name="accept">Accept</string>
+    <string name="incoming_call_subtitle">Encrypted P2P Call</string>
+    <string name="accept">Answer</string>
     <string name="decline">Decline</string>
 
     <string name="type_message_hint">Type an encrypted P2P message…</string>
@@ -58,10 +68,17 @@
     <string name="thermal_guard_setting">Adaptive Thermal &amp; Bitrate Guard</string>
     <string name="thermal_guard_desc">Automatically scales FPS/resolution when CPU temperature or packet loss rises</string>
     <string name="dark_mode_setting">Dark Theme</string>
+    <string name="ring_timeout_setting">Incoming Call Ring Timeout (%1$ds)</string>
+    <string name="lockscreen_permission_needed">Enable Full-Screen Calls permission for locked screen ringing</string>
+    <string name="lockscreen_permission_ok">Lock-screen full-screen call permission active</string>
+    <string name="grant_permission_btn">Open Permission Settings</string>
     <string name="check_updates">Check for Updates</string>
     <string name="update_available_title">Update Available (%1$s)</string>
     <string name="update_up_to_date">You are running the latest version.</string>
-    <string name="download_and_install">Download &amp; Install</string>
+    <string name="update_now">Update Now</string>
+    <string name="update_later">Later</string>
+    <string name="download_and_install">Update Now</string>
+    <string name="grant_install_permission">Allow APK Updates from Adwan Connect</string>
     <string name="cancel">Cancel</string>
 
     <string name="notification_channel_active_call">Active Calls</string>
@@ -75,13 +92,16 @@
     <string name="route_internet_label">Route: Internet (Firebase + STUN)</string>
     <string name="route_offline_label">Route: Offline</string>
     <string name="external_signaling_title">Internet &amp; 4G/5G Signaling (Firebase &amp; TURN)</string>
-    <string name="external_signaling_desc">Free Firebase Realtime Database relay for calls outside local Wi-Fi, plus optional TURN server for strict NAT/4G.</string>
+    <string name="external_signaling_desc">Firebase Realtime Database relay for calls outside local Wi-Fi, optional Auth API Key/App ID for restricted rules &amp; FCM, plus optional TURN server.</string>
     <string name="firebase_rtdb_label">Firebase Realtime Database URL</string>
-    <string name="firebase_rtdb_hint">https://your-project-default-rtdb.firebaseio.com</string>
+    <string name="firebase_rtdb_hint">https://adwan-connect-default-rtdb.firebaseio.com</string>
+    <string name="firebase_api_key_label">Firebase Web API Key (For Auth &amp; FCM)</string>
+    <string name="firebase_app_id_label">Firebase App ID (Optional for FCM)</string>
+    <string name="firebase_sender_id_label">Firebase Sender ID (Optional for FCM)</string>
     <string name="turn_server_label">Optional TURN Server URL</string>
     <string name="turn_server_hint">turn:relay.example.com:3478</string>
     <string name="turn_user_label">TURN Username (Optional)</string>
     <string name="turn_pass_label">TURN Password (Optional)</string>
-    <string name="save_network_settings">Save Network Settings</string>
-    <string name="saved_network_toast">Network settings saved &amp; Firebase relay synced</string>
+    <string name="save_network_settings">Save &amp; Sync Network Settings</string>
+    <string name="saved_network_toast">Network settings saved &amp; Firebase reconnecting…</string>
 </resources>

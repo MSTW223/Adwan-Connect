@@ -13,7 +13,11 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import com.adwan.connect.R
 import com.adwan.connect.data.local.SecurityKeyManager
+import com.adwan.connect.domain.model.CallDirection
+import com.adwan.connect.domain.model.CallRecord
+import com.adwan.connect.domain.model.SignalingEnvelope
 import com.adwan.connect.domain.model.SignalingType
+import com.adwan.connect.domain.repository.ContactRepository
 import com.adwan.connect.domain.repository.DiscoveryRepository
 import com.adwan.connect.domain.repository.SignalingRepository
 import dagger.hilt.android.AndroidEntryPoint
@@ -36,6 +40,9 @@ class LocalSignalingService : Service() {
     @Inject lateinit var discoveryRepository: DiscoveryRepository
     @Inject lateinit var signalingRepository: SignalingRepository
     @Inject lateinit var keyManager: SecurityKeyManager
+    @Inject lateinit var contactRepository: ContactRepository
+    @Inject lateinit var incomingCallCoordinator: IncomingCallCoordinator
+    @Inject lateinit var telecomController: AdwanCallTelecomController
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -44,6 +51,8 @@ class LocalSignalingService : Service() {
     override fun onCreate() {
         super.onCreate()
         startForegroundNotification()
+        telecomController.ensurePhoneAccountRegistered()
+
         val uuid = keyManager.getOrCreateDeviceUuid()
         val name = keyManager.getDisplayName()
         val fp = keyManager.getIdentityFingerprint()
@@ -53,20 +62,113 @@ class LocalSignalingService : Service() {
         discoveryRepository.startDiscovery(uuid, name, LOCAL_WS_PORT, fp)
 
         scope.launch {
+            signalingRepository.registerDevicePresence(
+                selfUuid = uuid,
+                displayName = name,
+                localIp = discoveryRepository.localIpAddress.value,
+                fcmToken = keyManager.getFcmToken().ifBlank { null }
+            )
+        }
+
+        scope.launch {
             signalingRepository.incomingSignals.collect { envelope ->
-                if (envelope.type == SignalingType.RING_WAKEUP) {
-                    val intent = Intent(this@LocalSignalingService, CallForegroundService::class.java).apply {
-                        action = CallForegroundService.ACTION_SHOW_INCOMING
-                        putExtra(CallForegroundService.EXTRA_PEER_NAME, envelope.senderName)
-                        putExtra(CallForegroundService.EXTRA_PEER_UUID, envelope.senderUuid)
-                        putExtra(CallForegroundService.EXTRA_PEER_IP, envelope.senderIp)
-                        putExtra(CallForegroundService.EXTRA_PEER_PORT, envelope.senderPort)
-                        putExtra(CallForegroundService.EXTRA_IS_VIDEO, envelope.isVideoCall)
+                when (envelope.type) {
+                    SignalingType.RING_WAKEUP -> {
+                        handleIncomingInvitation(envelope)
                     }
-                    startService(intent)
+
+                    SignalingType.SDP_OFFER -> {
+                        // Buffer offer cleanly; if caller didn't send RING_WAKEUP first (legacy peer),
+                        // still trigger incoming invitation UI instead of auto-answering!
+                        val key = envelope.callId.ifBlank { envelope.senderUuid }
+                        incomingCallCoordinator.bufferEarlyOffer(key, envelope)
+                        if (incomingCallCoordinator.activeInvitation.value == null &&
+                            !IncomingCallSessionState.hasOngoingCall
+                        ) {
+                            handleIncomingInvitation(envelope)
+                        }
+                    }
+
+                    SignalingType.CALL_CANCEL,
+                    SignalingType.CALL_TIMEOUT,
+                    SignalingType.CALL_END -> {
+                        val cancelled = incomingCallCoordinator.cancelFromRemote(
+                            callId = envelope.callId,
+                            peerUuid = envelope.senderUuid
+                        )
+                        if (cancelled != null) {
+                            telecomController.endCall(cancelled.callId)
+                            stopIncomingNotification()
+                            contactRepository.insertCallRecord(
+                                CallRecord(
+                                    peerUuid = cancelled.peerUuid,
+                                    peerName = cancelled.peerName,
+                                    direction = CallDirection.MISSED,
+                                    isVideo = cancelled.isVideoCall,
+                                    durationSec = 0L,
+                                    timestampEpochMs = System.currentTimeMillis()
+                                )
+                            )
+                        }
+                    }
+
+                    else -> Unit
                 }
             }
         }
+    }
+
+    private suspend fun handleIncomingInvitation(envelope: SignalingEnvelope) {
+        if (IncomingCallSessionState.hasOngoingCall) {
+            signalingRepository.sendSignal(
+                envelope.senderIp,
+                envelope.senderPort,
+                SignalingEnvelope(
+                    type = SignalingType.CALL_BUSY,
+                    callId = envelope.callId,
+                    senderUuid = keyManager.getOrCreateDeviceUuid(),
+                    senderName = keyManager.getDisplayName(),
+                    senderIp = discoveryRepository.localIpAddress.value,
+                    senderPort = LOCAL_WS_PORT,
+                    senderFingerprint = keyManager.getIdentityFingerprint(),
+                    targetUuid = envelope.senderUuid,
+                    isVideoCall = envelope.isVideoCall
+                )
+            )
+            return
+        }
+
+        val route = signalingRepository.activeConnectionRoute.value
+        val invitation = incomingCallCoordinator.buildInvitationFromEnvelope(envelope, route)
+        val registered = incomingCallCoordinator.registerInvitation(
+            invitation = invitation,
+            timeoutSec = keyManager.getRingingTimeoutSec(),
+            hasActiveOngoingCall = IncomingCallSessionState.hasOngoingCall
+        )
+        if (!registered) return
+
+        telecomController.addIncomingCall(invitation.callId, invitation.peerName, invitation.isVideoCall)
+
+        // Post CallStyle notification (also handles full-screen intent when locked/backgrounded)
+        val showIntent = Intent(this@LocalSignalingService, CallForegroundService::class.java).apply {
+            action = CallForegroundService.ACTION_SHOW_INCOMING
+            putExtra(CallForegroundService.EXTRA_CALL_ID, invitation.callId)
+            putExtra(CallForegroundService.EXTRA_PEER_NAME, invitation.peerName)
+            putExtra(CallForegroundService.EXTRA_PEER_UUID, invitation.peerUuid)
+            putExtra(CallForegroundService.EXTRA_PEER_IP, invitation.peerIp)
+            putExtra(CallForegroundService.EXTRA_PEER_PORT, invitation.peerPort)
+            putExtra(CallForegroundService.EXTRA_PEER_FP, invitation.peerFingerprint)
+            putExtra(CallForegroundService.EXTRA_PEER_AVATAR, invitation.peerAvatarUri)
+            putExtra(CallForegroundService.EXTRA_IS_VIDEO, invitation.isVideoCall)
+        }
+        runCatching { startService(showIntent) }
+    }
+
+    private fun stopIncomingNotification() {
+        val stopIntent = Intent(this, CallForegroundService::class.java).apply {
+            action = CallForegroundService.ACTION_STOP_INCOMING
+        }
+        runCatching { startService(stopIntent) }
     }
 
     private fun startForegroundNotification() {
@@ -97,4 +199,9 @@ class LocalSignalingService : Service() {
         scope.cancel()
         super.onDestroy()
     }
+}
+
+object IncomingCallSessionState {
+    @Volatile
+    var hasOngoingCall: Boolean = false
 }

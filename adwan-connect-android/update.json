@@ -1,0 +1,12 @@
+{
+  "versionName": "1.1.0",
+  "versionCode": 101,
+  "releaseDate": "2026-12-05",
+  "releaseNotes": "Fixed incoming call screen & lockscreen CallStyle/Telecom, boosted and balanced VoIP audio with speaker/Bluetooth routing, upgraded Firebase Auth/RTDB/FCM signaling, and added verified in-place OTA updates.",
+  "changelogAr": "إصلاح شاشة المكالمات الواردة والرنين على القفل، تحسين وضوح وارتفاع الصوت والتوجيه عبر السماعة والبلوتوث، إصلاح إشارات Firebase، وإضافة نظام تحديث آمن داخل التطبيق.",
+  "changelogEn": "Incoming call screen & lockscreen Telecom/CallStyle, clearer/louder VoIP audio with Bluetooth/speaker routing, Firebase Auth/RTDB/FCM fixes, and verified in-place updates.",
+  "changelogTr": "Gelen arama ekranı ve kilit ekranı Telecom/CallStyle, hoparlör/Bluetooth ses yönlendirmesi ve ses artışı, Firebase sinyalleşme ve doğrulanmış güncelleme sistemi.",
+  "apkUrl": "https://github.com/MSTW223/Adwan-Connect/releases/download/v1.1.0/AdwanConnect-v1.1.0.apk",
+  "minimumSupportedVersion": 100,
+  "sha256Checksum": ""
+}

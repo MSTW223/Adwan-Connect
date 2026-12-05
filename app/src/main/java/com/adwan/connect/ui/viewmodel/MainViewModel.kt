@@ -12,13 +12,17 @@ import com.adwan.connect.core.updater.AppUpdateManager
 import com.adwan.connect.core.webrtc.AdwanWebRtcManager
 import com.adwan.connect.data.local.SecurityKeyManager
 import com.adwan.connect.domain.model.AppUpdateInfo
+import com.adwan.connect.domain.model.AudioOutputRoute
 import com.adwan.connect.domain.model.CallDirection
+import com.adwan.connect.domain.model.CallLifecycleState
 import com.adwan.connect.domain.model.CallQualityStats
 import com.adwan.connect.domain.model.CallRecord
 import com.adwan.connect.domain.model.ChatMessage
 import com.adwan.connect.domain.model.ConnectionRoute
 import com.adwan.connect.domain.model.Contact
 import com.adwan.connect.domain.model.FileTransferProgress
+import com.adwan.connect.domain.model.FirebaseStatus
+import com.adwan.connect.domain.model.IncomingCallInvitation
 import com.adwan.connect.domain.model.LocalPeer
 import com.adwan.connect.domain.model.MessageType
 import com.adwan.connect.domain.model.QrConnectPayload
@@ -29,8 +33,16 @@ import com.adwan.connect.domain.repository.ContactRepository
 import com.adwan.connect.domain.repository.DiscoveryRepository
 import com.adwan.connect.domain.repository.SignalingRepository
 import com.adwan.connect.domain.repository.UpdateDownloadState
+import com.adwan.connect.service.AdwanCallTelecomController
+import com.adwan.connect.service.AdwanTelecomRegistry
+import com.adwan.connect.service.IncomingCallCoordinator
+import com.adwan.connect.service.IncomingCallEvent
+import com.adwan.connect.service.IncomingCallSessionState
 import com.adwan.connect.service.LocalSignalingService
+import com.adwan.connect.service.TelecomActionCallbacks
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -43,12 +55,17 @@ import java.util.UUID
 import javax.inject.Inject
 
 data class ActiveCallSession(
+    val callId: String,
     val peerUuid: String,
     val peerName: String,
     val peerIp: String,
     val peerPort: Int,
+    val peerAvatarUri: String? = null,
+    val direction: CallDirection = CallDirection.OUTGOING,
     val isVideoCall: Boolean,
+    val lifecycleState: CallLifecycleState = CallLifecycleState.OUTGOING_RINGING,
     val startedAtMs: Long = System.currentTimeMillis(),
+    val connectedAtMs: Long? = null,
     val isMuted: Boolean = false,
     val isCameraEnabled: Boolean = true
 )
@@ -61,7 +78,9 @@ class MainViewModel @Inject constructor(
     private val signalingRepository: SignalingRepository,
     val webRtcManager: AdwanWebRtcManager,
     private val qrCodecManager: QrCodecManager,
-    private val updateManager: AppUpdateManager
+    val updateManager: AppUpdateManager,
+    val incomingCallCoordinator: IncomingCallCoordinator,
+    private val telecomController: AdwanCallTelecomController
 ) : ViewModel() {
 
     val selfUuid: String = keyManager.getOrCreateDeviceUuid()
@@ -74,15 +93,28 @@ class MainViewModel @Inject constructor(
     val darkMode: StateFlow<Boolean> = _darkMode.asStateFlow()
 
     private val _videoPreset = MutableStateFlow(
-        VideoResolutionPreset.valueOf(keyManager.getVideoPresetName())
+        runCatching { VideoResolutionPreset.valueOf(keyManager.getVideoPresetName()) }
+            .getOrDefault(VideoResolutionPreset.FHD_1080P)
     )
     val videoPreset: StateFlow<VideoResolutionPreset> = _videoPreset.asStateFlow()
 
     private val _thermalGuardEnabled = MutableStateFlow(keyManager.isThermalGuardEnabled())
     val thermalGuardEnabled: StateFlow<Boolean> = _thermalGuardEnabled.asStateFlow()
 
+    private val _ringingTimeoutSec = MutableStateFlow(keyManager.getRingingTimeoutSec())
+    val ringingTimeoutSec: StateFlow<Int> = _ringingTimeoutSec.asStateFlow()
+
     private val _firebaseRtdbUrl = MutableStateFlow(keyManager.getFirebaseRtdbUrl())
     val firebaseRtdbUrl: StateFlow<String> = _firebaseRtdbUrl.asStateFlow()
+
+    private val _firebaseApiKey = MutableStateFlow(keyManager.getFirebaseApiKey())
+    val firebaseApiKey: StateFlow<String> = _firebaseApiKey.asStateFlow()
+
+    private val _firebaseAppId = MutableStateFlow(keyManager.getFirebaseAppId())
+    val firebaseAppId: StateFlow<String> = _firebaseAppId.asStateFlow()
+
+    private val _firebaseSenderId = MutableStateFlow(keyManager.getFirebaseSenderId())
+    val firebaseSenderId: StateFlow<String> = _firebaseSenderId.asStateFlow()
 
     private val _turnUrl = MutableStateFlow(keyManager.getTurnUrl())
     val turnUrl: StateFlow<String> = _turnUrl.asStateFlow()
@@ -96,15 +128,24 @@ class MainViewModel @Inject constructor(
     private val _activeCall = MutableStateFlow<ActiveCallSession?>(null)
     val activeCall: StateFlow<ActiveCallSession?> = _activeCall.asStateFlow()
 
-    private val _updateState = MutableStateFlow<AppUpdateInfo?>(null)
-    val availableUpdate: StateFlow<AppUpdateInfo?> = _updateState.asStateFlow()
+    private val _callNoticeMessage = MutableStateFlow<String?>(null)
+    val callNoticeMessage: StateFlow<String?> = _callNoticeMessage.asStateFlow()
+
+    private val _availableUpdate = MutableStateFlow<AppUpdateInfo?>(null)
+    val availableUpdate: StateFlow<AppUpdateInfo?> = _availableUpdate.asStateFlow()
+
+    private val _updateCheckError = MutableStateFlow<String?>(null)
+    val updateCheckError: StateFlow<String?> = _updateCheckError.asStateFlow()
 
     private val _updateDownloadState = MutableStateFlow<UpdateDownloadState?>(null)
     val updateDownloadState: StateFlow<UpdateDownloadState?> = _updateDownloadState.asStateFlow()
 
+    val incomingInvitation: StateFlow<IncomingCallInvitation?> = incomingCallCoordinator.activeInvitation
     val discoveredPeers: StateFlow<List<LocalPeer>> = discoveryRepository.discoveredPeers
     val localIp: StateFlow<String> = discoveryRepository.localIpAddress
     val connectionRoute: StateFlow<ConnectionRoute> = signalingRepository.activeConnectionRoute
+    val firebaseStatus: StateFlow<FirebaseStatus> = signalingRepository.firebaseStatus
+
     val contacts: StateFlow<List<Contact>> = contactRepository.observeContacts()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val callHistory: StateFlow<List<CallRecord>> = contactRepository.observeCallHistory()
@@ -115,11 +156,90 @@ class MainViewModel @Inject constructor(
     val callStats: StateFlow<CallQualityStats> = webRtcManager.callStats
     val isScreenSharing: StateFlow<Boolean> = webRtcManager.isScreenSharing
     val fileTransfers: StateFlow<Map<String, FileTransferProgress>> = webRtcManager.fileTransferProgress
+    val audioOutputRoute: StateFlow<AudioOutputRoute> = webRtcManager.selectedAudioRoute
+    val availableAudioRoutes: StateFlow<List<AudioOutputRoute>> = webRtcManager.availableAudioRoutes
+
+    private var outgoingTimeoutJob: Job? = null
+    private var webRtcStartedForOutgoing: Boolean = false
 
     init {
         observeIncomingSignals()
         observeIncomingDataChannelMessages()
         observeRouteAndNetworkChanges()
+        observeWebRtcConnectionState()
+        observeIncomingCoordinatorEvents()
+        bindTelecomCallbacks()
+    }
+
+    private fun bindTelecomCallbacks() {
+        AdwanTelecomRegistry.callbacks = object : TelecomActionCallbacks {
+            override fun onShowIncomingUiRequested(callId: String) = Unit
+            override fun onTelecomAnswer(callId: String) {
+                val inv = incomingCallCoordinator.activeInvitation.value
+                if (inv != null && inv.callId == callId) {
+                    acceptIncomingCall(inv)
+                }
+            }
+            override fun onTelecomReject(callId: String) {
+                val inv = incomingCallCoordinator.activeInvitation.value
+                if (inv != null && inv.callId == callId) {
+                    declineIncomingCall()
+                }
+            }
+            override fun onTelecomDisconnect(callId: String) {
+                if (_activeCall.value?.callId == callId) {
+                    endActiveCall(sendSignal = true)
+                }
+            }
+            override fun onTelecomSilence(callId: String) {
+                incomingCallCoordinator.stopRingingOnly()
+            }
+        }
+    }
+
+    private fun observeIncomingCoordinatorEvents() {
+        viewModelScope.launch {
+            incomingCallCoordinator.events.collect { evt ->
+                when (evt) {
+                    is IncomingCallEvent.DeclineRequested -> {
+                        val inv = evt.invitation
+                        val sigType = if (evt.reasonTimeout) SignalingType.CALL_TIMEOUT else SignalingType.CALL_REJECT
+                        sendReplySignal(inv.peerIp, inv.peerPort, inv.peerUuid, inv.callId, sigType, inv.isVideoCall)
+                        telecomController.endCall(inv.callId, rejected = true)
+                        contactRepository.insertCallRecord(
+                            CallRecord(
+                                peerUuid = inv.peerUuid,
+                                peerName = inv.peerName,
+                                direction = CallDirection.MISSED,
+                                isVideo = inv.isVideoCall,
+                                durationSec = 0L,
+                                timestampEpochMs = System.currentTimeMillis()
+                            )
+                        )
+                    }
+                    is IncomingCallEvent.CancelledRemotely -> {
+                        telecomController.endCall(evt.callId)
+                    }
+                    is IncomingCallEvent.AnswerRequested -> Unit
+                }
+            }
+        }
+    }
+
+    private fun observeWebRtcConnectionState() {
+        viewModelScope.launch {
+            webRtcManager.connectedOnce.collect { connected ->
+                val current = _activeCall.value ?: return@collect
+                if (connected && current.lifecycleState != CallLifecycleState.CONNECTED) {
+                    outgoingTimeoutJob?.cancel()
+                    _activeCall.value = current.copy(
+                        lifecycleState = CallLifecycleState.CONNECTED,
+                        connectedAtMs = current.connectedAtMs ?: System.currentTimeMillis()
+                    )
+                    telecomController.markCallActive(current.callId)
+                }
+            }
+        }
     }
 
     private fun observeRouteAndNetworkChanges() {
@@ -132,17 +252,21 @@ class MainViewModel @Inject constructor(
             signalingRepository.networkChangeEvents.collect {
                 discoveryRepository.refreshNetworkInterface()
                 val active = _activeCall.value ?: return@collect
-                webRtcManager.triggerIceRestart(
-                    selfUuid = selfUuid,
-                    selfName = _displayName.value,
-                    selfIp = localIp.value,
-                    selfPort = LocalSignalingService.LOCAL_WS_PORT,
-                    selfFingerprint = selfFingerprint,
-                    targetPeerUuid = active.peerUuid,
-                    isVideoCall = active.isVideoCall
-                ) { reply ->
-                    viewModelScope.launch {
-                        signalingRepository.sendSignal(active.peerIp, active.peerPort, reply)
+                if (active.lifecycleState == CallLifecycleState.CONNECTING ||
+                    active.lifecycleState == CallLifecycleState.CONNECTED
+                ) {
+                    webRtcManager.triggerIceRestart(
+                        selfUuid = selfUuid,
+                        selfName = _displayName.value,
+                        selfIp = localIp.value,
+                        selfPort = LocalSignalingService.LOCAL_WS_PORT,
+                        selfFingerprint = selfFingerprint,
+                        targetPeerUuid = active.peerUuid,
+                        isVideoCall = active.isVideoCall
+                    ) { reply ->
+                        viewModelScope.launch {
+                            signalingRepository.sendSignal(active.peerIp, active.peerPort, reply)
+                        }
                     }
                 }
             }
@@ -153,17 +277,43 @@ class MainViewModel @Inject constructor(
         viewModelScope.launch {
             signalingRepository.incomingSignals.collect { envelope ->
                 when (envelope.type) {
+                    SignalingType.CALL_ACCEPT -> {
+                        val active = _activeCall.value ?: return@collect
+                        if (envelope.senderUuid != active.peerUuid) return@collect
+                        outgoingTimeoutJob?.cancel()
+                        _activeCall.value = active.copy(lifecycleState = CallLifecycleState.CONNECTING)
+                        if (!webRtcStartedForOutgoing) {
+                            webRtcStartedForOutgoing = true
+                            startOutgoingWebRtcEngine(active)
+                        }
+                    }
+
+                    SignalingType.CALL_REJECT,
+                    SignalingType.CALL_BUSY,
+                    SignalingType.CALL_TIMEOUT -> {
+                        val active = _activeCall.value ?: return@collect
+                        if (envelope.senderUuid != active.peerUuid) return@collect
+                        _callNoticeMessage.value = when (envelope.type) {
+                            SignalingType.CALL_BUSY -> "${active.peerName} is busy on another call"
+                            SignalingType.CALL_TIMEOUT -> "No answer from ${active.peerName}"
+                            else -> "${active.peerName} declined the call"
+                        }
+                        endActiveCall(sendSignal = false)
+                    }
+
                     SignalingType.SDP_OFFER,
                     SignalingType.SDP_ANSWER,
                     SignalingType.ICE_CANDIDATE -> {
-                        if (_activeCall.value == null && envelope.type == SignalingType.SDP_OFFER) {
-                            startIncomingCallSession(
-                                peerUuid = envelope.senderUuid,
-                                peerName = envelope.senderName,
-                                peerIp = envelope.senderIp,
-                                peerPort = envelope.senderPort,
-                                isVideoCall = envelope.isVideoCall
-                            )
+                        // CRITICAL: NEVER jump to VideoCallScreen or auto-answer on incoming SDP_OFFER!
+                        // Only process SDP/ICE when user has accepted OR outgoing session is active.
+                        val active = _activeCall.value
+                        if (active == null || active.peerUuid != envelope.senderUuid) {
+                            // LocalSignalingService already handles incoming RING_WAKEUP / buffering early offers.
+                            return@collect
+                        }
+                        if (envelope.type == SignalingType.SDP_ANSWER && active.lifecycleState == CallLifecycleState.OUTGOING_RINGING) {
+                            outgoingTimeoutJob?.cancel()
+                            _activeCall.value = active.copy(lifecycleState = CallLifecycleState.CONNECTING)
                         }
                         webRtcManager.handleRemoteSignal(
                             envelope = envelope,
@@ -179,8 +329,12 @@ class MainViewModel @Inject constructor(
                         }
                     }
 
-                    SignalingType.CALL_END -> {
-                        endActiveCall(sendSignal = false)
+                    SignalingType.CALL_END,
+                    SignalingType.CALL_CANCEL -> {
+                        val active = _activeCall.value
+                        if (active != null && active.peerUuid == envelope.senderUuid) {
+                            endActiveCall(sendSignal = false)
+                        }
                     }
 
                     else -> Unit
@@ -200,10 +354,22 @@ class MainViewModel @Inject constructor(
     fun observeChatMessages(peerUuid: String): Flow<List<ChatMessage>> =
         contactRepository.observeMessages(peerUuid)
 
+    fun dismissCallNotice() {
+        _callNoticeMessage.value = null
+    }
+
     fun updateProfileName(name: String) {
         keyManager.setDisplayName(name)
         _displayName.value = name.trim()
         discoveryRepository.updateBroadcastIdentity(name.trim())
+        viewModelScope.launch {
+            signalingRepository.registerDevicePresence(
+                selfUuid = selfUuid,
+                displayName = name.trim(),
+                localIp = localIp.value,
+                fcmToken = keyManager.getFcmToken().ifBlank { null }
+            )
+        }
     }
 
     fun savePeerAsContact(peer: LocalPeer) {
@@ -275,68 +441,214 @@ class MainViewModel @Inject constructor(
     }
 
     fun startOutgoingCall(peerUuid: String, peerName: String, peerIp: String, peerPort: Int, isVideo: Boolean) {
-        val session = ActiveCallSession(peerUuid, peerName, peerIp, peerPort, isVideo)
+        if (_activeCall.value != null) return
+        val callId = UUID.randomUUID().toString()
+        val session = ActiveCallSession(
+            callId = callId,
+            peerUuid = peerUuid,
+            peerName = peerName,
+            peerIp = peerIp,
+            peerPort = peerPort,
+            direction = CallDirection.OUTGOING,
+            isVideoCall = isVideo,
+            lifecycleState = CallLifecycleState.OUTGOING_RINGING,
+            isCameraEnabled = isVideo
+        )
+        IncomingCallSessionState.hasOngoingCall = true
+        webRtcStartedForOutgoing = false
         _activeCall.value = session
+        _callNoticeMessage.value = null
+
+        telecomController.addOutgoingCall(callId, peerName, isVideo)
+
         viewModelScope.launch {
-            signalingRepository.sendSignal(
+            val sent = signalingRepository.sendSignal(
                 peerIp,
                 peerPort,
                 SignalingEnvelope(
                     type = SignalingType.RING_WAKEUP,
+                    callId = callId,
                     senderUuid = selfUuid,
                     senderName = _displayName.value,
                     senderIp = localIp.value,
                     senderPort = LocalSignalingService.LOCAL_WS_PORT,
                     senderFingerprint = selfFingerprint,
+                    senderAvatarUri = keyManager.getAvatarUri(),
                     targetUuid = peerUuid,
                     isVideoCall = isVideo
                 )
             )
-            webRtcManager.startSession(
-                selfUuid = selfUuid,
-                selfName = _displayName.value,
-                selfIp = localIp.value,
-                selfPort = LocalSignalingService.LOCAL_WS_PORT,
-                selfFingerprint = selfFingerprint,
-                targetPeerUuid = peerUuid,
-                preset = _videoPreset.value,
-                enableThermalGuard = _thermalGuardEnabled.value,
-                isVideoCall = isVideo,
-                isCaller = true,
-                turnUrl = _turnUrl.value,
-                turnUsername = _turnUsername.value,
-                turnPassword = _turnPassword.value,
-                initialRoute = connectionRoute.value
-            ) { signal ->
-                viewModelScope.launch {
-                    signalingRepository.sendSignal(peerIp, peerPort, signal)
-                }
+            if (!sent) {
+                _callNoticeMessage.value = "Unable to reach ${peerName} over LAN or Firebase"
+                endActiveCall(sendSignal = false)
+                return@launch
+            }
+        }
+
+        outgoingTimeoutJob?.cancel()
+        outgoingTimeoutJob = viewModelScope.launch {
+            delay(_ringingTimeoutSec.value * 1_000L)
+            val current = _activeCall.value
+            if (current != null &&
+                current.callId == callId &&
+                current.lifecycleState == CallLifecycleState.OUTGOING_RINGING
+            ) {
+                _callNoticeMessage.value = "No answer from ${current.peerName}"
+                endActiveCall(sendSignal = true)
             }
         }
     }
 
-    fun startIncomingCallSession(peerUuid: String, peerName: String, peerIp: String, peerPort: Int, isVideoCall: Boolean) {
-        val session = ActiveCallSession(peerUuid, peerName, peerIp, peerPort, isVideoCall)
-        _activeCall.value = session
+    private fun startOutgoingWebRtcEngine(session: ActiveCallSession) {
         webRtcManager.startSession(
+            callId = session.callId,
             selfUuid = selfUuid,
             selfName = _displayName.value,
             selfIp = localIp.value,
             selfPort = LocalSignalingService.LOCAL_WS_PORT,
             selfFingerprint = selfFingerprint,
-            targetPeerUuid = peerUuid,
+            targetPeerUuid = session.peerUuid,
             preset = _videoPreset.value,
             enableThermalGuard = _thermalGuardEnabled.value,
-            isVideoCall = isVideoCall,
-            isCaller = false,
+            isVideoCall = session.isVideoCall,
+            isCaller = true,
             turnUrl = _turnUrl.value,
             turnUsername = _turnUsername.value,
             turnPassword = _turnPassword.value,
             initialRoute = connectionRoute.value
         ) { signal ->
             viewModelScope.launch {
-                signalingRepository.sendSignal(peerIp, peerPort, signal)
+                signalingRepository.sendSignal(session.peerIp, session.peerPort, signal)
             }
+        }
+    }
+
+    fun acceptIncomingCall(invitation: IncomingCallInvitation) {
+        if (_activeCall.value != null) return
+        incomingCallCoordinator.requestAnswer()
+        IncomingCallSessionState.hasOngoingCall = true
+        telecomController.markCallActive(invitation.callId)
+
+        val session = ActiveCallSession(
+            callId = invitation.callId,
+            peerUuid = invitation.peerUuid,
+            peerName = invitation.peerName,
+            peerIp = invitation.peerIp,
+            peerPort = invitation.peerPort,
+            peerAvatarUri = invitation.peerAvatarUri,
+            direction = CallDirection.INCOMING,
+            isVideoCall = invitation.isVideoCall,
+            lifecycleState = CallLifecycleState.CONNECTING,
+            isCameraEnabled = invitation.isVideoCall
+        )
+        _activeCall.value = session
+
+        webRtcManager.startSession(
+            callId = invitation.callId,
+            selfUuid = selfUuid,
+            selfName = _displayName.value,
+            selfIp = localIp.value,
+            selfPort = LocalSignalingService.LOCAL_WS_PORT,
+            selfFingerprint = selfFingerprint,
+            targetPeerUuid = invitation.peerUuid,
+            preset = _videoPreset.value,
+            enableThermalGuard = _thermalGuardEnabled.value,
+            isVideoCall = invitation.isVideoCall,
+            isCaller = false,
+            turnUrl = _turnUrl.value,
+            turnUsername = _turnUsername.value,
+            turnPassword = _turnPassword.value,
+            initialRoute = invitation.route
+        ) { signal ->
+            viewModelScope.launch {
+                signalingRepository.sendSignal(invitation.peerIp, invitation.peerPort, signal)
+            }
+        }
+
+        // Notify caller that callee answered so caller launches offer/audio stream
+        sendReplySignal(
+            invitation.peerIp,
+            invitation.peerPort,
+            invitation.peerUuid,
+            invitation.callId,
+            SignalingType.CALL_ACCEPT,
+            invitation.isVideoCall
+        )
+
+        // If an early SDP_OFFER was buffered before Answer, process it immediately now
+        incomingCallCoordinator.consumeEarlyOffer(invitation.callId, invitation.peerUuid)?.let { earlyOffer ->
+            webRtcManager.handleRemoteSignal(
+                envelope = earlyOffer,
+                selfUuid = selfUuid,
+                selfName = _displayName.value,
+                selfIp = localIp.value,
+                selfPort = LocalSignalingService.LOCAL_WS_PORT,
+                selfFingerprint = selfFingerprint
+            ) { reply ->
+                viewModelScope.launch {
+                    signalingRepository.sendSignal(invitation.peerIp, invitation.peerPort, reply)
+                }
+            }
+        }
+    }
+
+    fun acceptIncomingFromIntent(
+        callId: String,
+        peerUuid: String,
+        peerName: String,
+        peerIp: String,
+        peerPort: Int,
+        peerFp: String,
+        peerAvatar: String?,
+        isVideo: Boolean
+    ) {
+        val currentInv = incomingCallCoordinator.activeInvitation.value
+        val resolved = if (currentInv != null && (currentInv.callId == callId || currentInv.peerUuid == peerUuid)) {
+            currentInv
+        } else {
+            IncomingCallInvitation(
+                callId = callId.ifBlank { UUID.randomUUID().toString() },
+                peerUuid = peerUuid,
+                peerName = peerName,
+                peerIp = peerIp,
+                peerPort = peerPort,
+                peerFingerprint = peerFp,
+                peerAvatarUri = peerAvatar,
+                isVideoCall = isVideo,
+                route = connectionRoute.value
+            )
+        }
+        acceptIncomingCall(resolved)
+    }
+
+    fun declineIncomingCall() {
+        incomingCallCoordinator.requestDecline(reasonTimeout = false)
+    }
+
+    private fun sendReplySignal(
+        peerIp: String,
+        peerPort: Int,
+        peerUuid: String,
+        callId: String,
+        type: SignalingType,
+        isVideoCall: Boolean
+    ) {
+        viewModelScope.launch {
+            signalingRepository.sendSignal(
+                peerIp,
+                peerPort,
+                SignalingEnvelope(
+                    type = type,
+                    callId = callId,
+                    senderUuid = selfUuid,
+                    senderName = _displayName.value,
+                    senderIp = localIp.value,
+                    senderPort = LocalSignalingService.LOCAL_WS_PORT,
+                    senderFingerprint = selfFingerprint,
+                    targetUuid = peerUuid,
+                    isVideoCall = isVideoCall
+                )
+            )
         }
     }
 
@@ -354,6 +666,12 @@ class MainViewModel @Inject constructor(
         _activeCall.value = current.copy(isCameraEnabled = next)
     }
 
+    fun toggleSpeakerphone() = webRtcManager.toggleSpeakerphone()
+
+    fun selectAudioOutputRoute(route: AudioOutputRoute) = webRtcManager.selectAudioOutputRoute(route)
+
+    fun cycleAudioRoute() = webRtcManager.cycleAudioRoute()
+
     fun flipCamera() = webRtcManager.switchCamera()
 
     fun startScreenShare(permissionIntent: Intent) =
@@ -363,20 +681,39 @@ class MainViewModel @Inject constructor(
 
     fun endActiveCall(sendSignal: Boolean = true) {
         val current = _activeCall.value ?: return
-        val durationSec = ((System.currentTimeMillis() - current.startedAtMs) / 1000L).coerceAtLeast(0L)
+        outgoingTimeoutJob?.cancel()
+        outgoingTimeoutJob = null
+        webRtcStartedForOutgoing = false
+        IncomingCallSessionState.hasOngoingCall = false
+
+        val connectedAt = current.connectedAtMs
+        val durationSec = if (connectedAt != null) {
+            ((System.currentTimeMillis() - connectedAt) / 1000L).coerceAtLeast(1L)
+        } else {
+            0L
+        }
+
+        val endSignalType = if (current.lifecycleState == CallLifecycleState.OUTGOING_RINGING) {
+            SignalingType.CALL_CANCEL
+        } else {
+            SignalingType.CALL_END
+        }
+
         viewModelScope.launch {
             if (sendSignal) {
                 signalingRepository.sendSignal(
                     current.peerIp,
                     current.peerPort,
                     SignalingEnvelope(
-                        type = SignalingType.CALL_END,
+                        type = endSignalType,
+                        callId = current.callId,
                         senderUuid = selfUuid,
                         senderName = _displayName.value,
                         senderIp = localIp.value,
                         senderPort = LocalSignalingService.LOCAL_WS_PORT,
                         senderFingerprint = selfFingerprint,
-                        targetUuid = current.peerUuid
+                        targetUuid = current.peerUuid,
+                        isVideoCall = current.isVideoCall
                     )
                 )
             }
@@ -384,13 +721,15 @@ class MainViewModel @Inject constructor(
                 CallRecord(
                     peerUuid = current.peerUuid,
                     peerName = current.peerName,
-                    direction = CallDirection.OUTGOING,
+                    direction = current.direction,
                     isVideo = current.isVideoCall,
                     durationSec = durationSec,
                     timestampEpochMs = current.startedAtMs
                 )
             )
         }
+
+        telecomController.endCall(current.callId)
         webRtcManager.endSession()
         _activeCall.value = null
     }
@@ -433,43 +772,81 @@ class MainViewModel @Inject constructor(
         _thermalGuardEnabled.value = enabled
     }
 
+    fun setRingingTimeoutSec(seconds: Int) {
+        keyManager.setRingingTimeoutSec(seconds)
+        _ringingTimeoutSec.value = keyManager.getRingingTimeoutSec()
+    }
+
     fun setDarkMode(enabled: Boolean) {
         _darkMode.value = enabled
     }
 
     fun saveExternalNetworkSettings(
         rtdbUrl: String,
+        firebaseApiKey: String,
+        firebaseAppId: String,
+        firebaseSenderId: String,
         turnUrl: String,
         turnUsername: String,
         turnPassword: String
     ) {
         val cleanRtdb = rtdbUrl.trim().trimEnd('/')
+        val cleanApiKey = firebaseApiKey.trim()
+        val cleanAppId = firebaseAppId.trim()
+        val cleanSenderId = firebaseSenderId.trim()
         val cleanTurn = turnUrl.trim()
         val cleanUser = turnUsername.trim()
+
         keyManager.setFirebaseRtdbUrl(cleanRtdb)
+        keyManager.setFirebaseApiKey(cleanApiKey)
+        keyManager.setFirebaseAppId(cleanAppId)
+        keyManager.setFirebaseSenderId(cleanSenderId)
         keyManager.setTurnUrl(cleanTurn)
         keyManager.setTurnUsername(cleanUser)
         keyManager.setTurnPassword(turnPassword)
+
         _firebaseRtdbUrl.value = cleanRtdb
+        _firebaseApiKey.value = cleanApiKey
+        _firebaseAppId.value = cleanAppId
+        _firebaseSenderId.value = cleanSenderId
         _turnUrl.value = cleanTurn
         _turnUsername.value = cleanUser
         _turnPassword.value = turnPassword
+
         signalingRepository.reloadFirebaseSignaling()
+        viewModelScope.launch {
+            signalingRepository.registerDevicePresence(
+                selfUuid = selfUuid,
+                displayName = _displayName.value,
+                localIp = localIp.value,
+                fcmToken = keyManager.getFcmToken().ifBlank { null }
+            )
+        }
     }
 
     fun checkForUpdates() {
+        _updateCheckError.value = null
         viewModelScope.launch {
-            updateManager.checkForUpdate().onSuccess { info ->
-                _updateState.value = info
-            }
+            updateManager.checkForUpdate()
+                .onSuccess { info ->
+                    _availableUpdate.value = info
+                }
+                .onFailure { err ->
+                    _availableUpdate.value = null
+                    _updateCheckError.value = err.message ?: "Update check failed"
+                }
         }
     }
 
     fun downloadAndInstallUpdate(info: AppUpdateInfo) {
+        if (!updateManager.canRequestPackageInstalls()) {
+            updateManager.openInstallUnknownAppsSettings()
+            return
+        }
         viewModelScope.launch {
-            updateManager.downloadApk(info.apkUrl, info.versionName).collect { state ->
+            updateManager.downloadApk(info.apkUrl, info.versionName, info.sha256Checksum).collect { state ->
                 _updateDownloadState.value = state
-                if (state is UpdateDownloadState.Completed) {
+                if (state is UpdateDownloadState.Completed && state.signatureVerified) {
                     updateManager.launchApkInstaller(state.apkFile)
                 }
             }
@@ -477,7 +854,7 @@ class MainViewModel @Inject constructor(
     }
 
     fun dismissUpdateDialog() {
-        _updateState.value = null
+        _availableUpdate.value = null
         _updateDownloadState.value = null
     }
 }

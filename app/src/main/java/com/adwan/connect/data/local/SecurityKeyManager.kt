@@ -28,11 +28,23 @@ class SecurityKeyManager @Inject constructor(
         private const val KEY_DB_PASSPHRASE_HEX = "db_passphrase_hex"
         private const val KEY_VIDEO_PRESET = "video_preset"
         private const val KEY_THERMAL_GUARD = "thermal_guard_enabled"
+        private const val KEY_RING_TIMEOUT_SEC = "ring_timeout_sec"
+        private const val KEY_BACKGROUND_LAN_SERVICE = "background_lan_service"
         private const val KEY_FIREBASE_RTDB_URL = "firebase_rtdb_url"
+        private const val KEY_FIREBASE_API_KEY = "firebase_api_key"
+        private const val KEY_FIREBASE_APP_ID = "firebase_app_id"
+        private const val KEY_FIREBASE_PROJECT_ID = "firebase_project_id"
+        private const val KEY_FIREBASE_SENDER_ID = "firebase_sender_id"
+        private const val KEY_FIREBASE_AUTH_UID = "firebase_auth_uid"
+        private const val KEY_FIREBASE_ID_TOKEN = "firebase_id_token"
+        private const val KEY_FIREBASE_REFRESH_TOKEN = "firebase_refresh_token"
+        private const val KEY_FIREBASE_TOKEN_EXPIRY = "firebase_token_expiry"
+        private const val KEY_FCM_TOKEN = "firebase_fcm_token"
         private const val KEY_TURN_URL = "turn_server_url"
         private const val KEY_TURN_USER = "turn_server_user"
         private const val KEY_TURN_PASS = "turn_server_pass"
         private const val KEYSTORE_ALIAS = "adwan_identity_ecdsa_key"
+        const val DEFAULT_RING_TIMEOUT_SEC = 45
     }
 
     private val masterKey: MasterKey by lazy {
@@ -86,6 +98,20 @@ class SecurityKeyManager @Inject constructor(
         securePrefs.edit().putBoolean(KEY_THERMAL_GUARD, enabled).apply()
     }
 
+    fun getRingingTimeoutSec(): Int =
+        securePrefs.getInt(KEY_RING_TIMEOUT_SEC, DEFAULT_RING_TIMEOUT_SEC).coerceIn(15, 90)
+
+    fun setRingingTimeoutSec(seconds: Int) {
+        securePrefs.edit().putInt(KEY_RING_TIMEOUT_SEC, seconds.coerceIn(15, 90)).apply()
+    }
+
+    fun isBackgroundLanServiceEnabled(): Boolean =
+        securePrefs.getBoolean(KEY_BACKGROUND_LAN_SERVICE, true)
+
+    fun setBackgroundLanServiceEnabled(enabled: Boolean) {
+        securePrefs.edit().putBoolean(KEY_BACKGROUND_LAN_SERVICE, enabled).apply()
+    }
+
     fun getFirebaseRtdbUrl(): String {
         val saved = securePrefs.getString(KEY_FIREBASE_RTDB_URL, null)?.trim()
         return if (!saved.isNullOrBlank()) saved else BuildConfig.FIREBASE_RTDB_URL
@@ -93,6 +119,76 @@ class SecurityKeyManager @Inject constructor(
 
     fun setFirebaseRtdbUrl(url: String) {
         securePrefs.edit().putString(KEY_FIREBASE_RTDB_URL, url.trim().trimEnd('/')).apply()
+    }
+
+    fun getFirebaseApiKey(): String {
+        val saved = securePrefs.getString(KEY_FIREBASE_API_KEY, null)?.trim()
+        return if (!saved.isNullOrBlank()) saved else BuildConfig.FIREBASE_API_KEY
+    }
+
+    fun setFirebaseApiKey(apiKey: String) {
+        securePrefs.edit().putString(KEY_FIREBASE_API_KEY, apiKey.trim()).apply()
+    }
+
+    fun getFirebaseAppId(): String {
+        val saved = securePrefs.getString(KEY_FIREBASE_APP_ID, null)?.trim()
+        return if (!saved.isNullOrBlank()) saved else BuildConfig.FIREBASE_APP_ID
+    }
+
+    fun setFirebaseAppId(appId: String) {
+        securePrefs.edit().putString(KEY_FIREBASE_APP_ID, appId.trim()).apply()
+    }
+
+    fun getFirebaseProjectId(): String {
+        val saved = securePrefs.getString(KEY_FIREBASE_PROJECT_ID, null)?.trim()
+        return if (!saved.isNullOrBlank()) saved else BuildConfig.FIREBASE_PROJECT_ID
+    }
+
+    fun setFirebaseProjectId(projectId: String) {
+        securePrefs.edit().putString(KEY_FIREBASE_PROJECT_ID, projectId.trim()).apply()
+    }
+
+    fun getFirebaseSenderId(): String {
+        val saved = securePrefs.getString(KEY_FIREBASE_SENDER_ID, null)?.trim()
+        return if (!saved.isNullOrBlank()) saved else BuildConfig.FIREBASE_SENDER_ID
+    }
+
+    fun setFirebaseSenderId(senderId: String) {
+        securePrefs.edit().putString(KEY_FIREBASE_SENDER_ID, senderId.trim()).apply()
+    }
+
+    fun getFirebaseAuthSession(): Triple<String, String, Long> {
+        val uid = securePrefs.getString(KEY_FIREBASE_AUTH_UID, "") ?: ""
+        val token = securePrefs.getString(KEY_FIREBASE_ID_TOKEN, "") ?: ""
+        val expiry = securePrefs.getLong(KEY_FIREBASE_TOKEN_EXPIRY, 0L)
+        return Triple(uid, token, expiry)
+    }
+
+    fun getFirebaseRefreshToken(): String =
+        securePrefs.getString(KEY_FIREBASE_REFRESH_TOKEN, "") ?: ""
+
+    fun saveFirebaseAuthSession(uid: String, idToken: String, refreshToken: String, expiresAtMs: Long) {
+        securePrefs.edit()
+            .putString(KEY_FIREBASE_AUTH_UID, uid)
+            .putString(KEY_FIREBASE_ID_TOKEN, idToken)
+            .putString(KEY_FIREBASE_REFRESH_TOKEN, refreshToken)
+            .putLong(KEY_FIREBASE_TOKEN_EXPIRY, expiresAtMs)
+            .apply()
+    }
+
+    fun clearFirebaseAuthSession() {
+        securePrefs.edit()
+            .remove(KEY_FIREBASE_AUTH_UID)
+            .remove(KEY_FIREBASE_ID_TOKEN)
+            .remove(KEY_FIREBASE_REFRESH_TOKEN)
+            .remove(KEY_FIREBASE_TOKEN_EXPIRY)
+            .apply()
+    }
+
+    fun getFcmToken(): String = securePrefs.getString(KEY_FCM_TOKEN, "") ?: ""
+
+    fun setFcmToken(token: String) {
+        securePrefs.edit().putString(KEY_FCM_TOKEN, token.trim()).apply()
     }
 
     fun getTurnUrl(): String = securePrefs.getString(KEY_TURN_URL, "")?.trim() ?: ""

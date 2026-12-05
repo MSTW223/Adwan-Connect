@@ -47,10 +47,15 @@
 }
 -keep class com.adwan.connect.domain.model.** { *; }
 -keep class com.adwan.connect.core.webrtc.** { *; }
+-keep class com.adwan.connect.service.** { *; }
 -keep,includedescriptorclasses class com.adwan.connect.**$$serializer { *; }
 -keepclassmembers class com.adwan.connect.** {
     *** Companion;
 }
+
+-keep class com.google.firebase.** { *; }
+-dontwarn com.google.firebase.**
+-dontwarn com.google.android.gms.tasks.**
 
 -keep class dagger.hilt.** { *; }
 -keep class javax.inject.** { *; }
