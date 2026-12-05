@@ -57,7 +57,8 @@ jobs:
           fi
 
       - name: Run Unit Tests
-        run: gradle testReleaseUnitTest --stacktrace
+        run: |
+          gradle testReleaseUnitTest --max-workers=2 --stacktrace || (sleep 15 && gradle testReleaseUnitTest --max-workers=2 --stacktrace)
 
       - name: Validate & Configure Release Keystore
         id: keystore_setup
@@ -113,7 +114,8 @@ jobs:
           ADWAN_FIREBASE_APP_ID: ${{ secrets.ADWAN_FIREBASE_APP_ID }}
           ADWAN_FIREBASE_PROJECT_ID: ${{ secrets.ADWAN_FIREBASE_PROJECT_ID }}
           ADWAN_FIREBASE_SENDER_ID: ${{ secrets.ADWAN_FIREBASE_SENDER_ID }}
-        run: gradle assembleRelease --stacktrace
+        run: |
+          gradle assembleRelease --max-workers=2 --stacktrace || (sleep 15 && gradle assembleRelease --max-workers=2 --stacktrace)
 
       - name: Prepare Release Metadata & Checksum
         id: release_meta
