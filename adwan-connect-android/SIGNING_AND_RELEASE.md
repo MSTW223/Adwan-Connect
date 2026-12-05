@@ -8,6 +8,11 @@ An Android APK can ONLY be installed as an **in-place update** over an existing 
 
 If you already generated `release-keystore.jks` on your first release, **keep using that exact `.jks` file**. Never regenerate a new keystore unless intentionally breaking upgrade compatibility.
 
+If you do **not** have a `.jks` file yet and do not have Java/`keytool` locally, you can generate a permanent one once via GitHub Actions:
+1. Open **Actions -> Build & Publish Adwan Connect Release APK -> Run workflow**.
+2. Set **`signing_mode`** to **`generate_one_time_keystore`** and click **Run workflow**.
+3. Download **`AdwanConnect-Keystore-Backup-DELETE-AFTER-SAVING`** (kept for 1 day), copy the 4 values into GitHub **Repository Secrets**, save the `.jks` file safely offline, and **delete that workflow run** so the key backup is removed from Artifacts.
+
 ```properties
 storeFile=release-keystore.jks
 storePassword=YOUR_KEYSTORE_PASSWORD
