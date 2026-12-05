@@ -45,7 +45,7 @@ jobs:
           GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
         run: |
           if [ -n "$GOOGLE_SERVICES_JSON_BASE64" ]; then
-            echo "$GOOGLE_SERVICES_JSON_BASE64" | base64 --decode > app/google-services.json
+            printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | tr -d '\r\n ' | base64 --decode > app/google-services.json
           fi
 
       - name: Run Unit Tests
@@ -59,10 +59,10 @@ jobs:
           SECRET_KEY_ALIAS: ${{ secrets.ADWAN_KEY_ALIAS }}
         run: |
           if [ -z "$KEYSTORE_BASE64" ] || [ -z "$SECRET_STORE_PASS" ]; then
-            echo "::error::Missing original signing secrets (KEYSTORE_BASE64 / ADWAN_KEYSTORE_PASS). Refusing to generate a mismatched key that cannot update installed APKs."
+            echo "::error::Missing GitHub Secrets: KEYSTORE_BASE64 and/or ADWAN_KEYSTORE_PASS. Add KEYSTORE_BASE64, ADWAN_KEYSTORE_PASS, ADWAN_KEY_PASS, and ADWAN_KEY_ALIAS in Repo Settings -> Secrets and variables -> Actions."
             exit 1
           fi
-          echo "$KEYSTORE_BASE64" | base64 --decode > app/release-keystore.jks
+          printf '%s' "$KEYSTORE_BASE64" | tr -d '\r\n ' | base64 --decode > app/release-keystore.jks
           echo "ADWAN_KEYSTORE_PASS=$SECRET_STORE_PASS" >> "$GITHUB_ENV"
           echo "ADWAN_KEY_PASS=${SECRET_KEY_PASS:-$SECRET_STORE_PASS}" >> "$GITHUB_ENV"
           echo "ADWAN_KEY_ALIAS=${SECRET_KEY_ALIAS:-adwan_release_key}" >> "$GITHUB_ENV"
