@@ -1,5 +1,8 @@
 package com.adwan.connect.ui.screens
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -19,7 +22,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Chat
 import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.Call
+import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.PersonAdd
+import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Settings
@@ -34,6 +39,7 @@ import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Tab
@@ -50,6 +56,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -71,6 +78,7 @@ fun HomeScreen(
     contacts: List<Contact>,
     callHistory: List<CallRecord>,
     onScanQr: () -> Unit,
+    onImportQrImage: (Uri) -> Unit,
     onOpenProfile: () -> Unit,
     onOpenSettings: () -> Unit,
     onCallPeer: (uuid: String, name: String, ip: String, port: Int, isVideo: Boolean) -> Unit,
@@ -80,6 +88,15 @@ fun HomeScreen(
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
     var showAddManualDialog by remember { mutableStateOf(false) }
+    val clipboard = LocalClipboardManager.current
+    val qrImageLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent()
+    ) { uri ->
+        if (uri != null) {
+            showAddManualDialog = false
+            onImportQrImage(uri)
+        }
+    }
 
     Scaffold(
         topBar = {
@@ -218,7 +235,7 @@ fun HomeScreen(
             onDismissRequest = { showAddManualDialog = false },
             title = { Text(stringResource(R.string.add_contact_manual)) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedTextField(
                         value = name,
                         onValueChange = { name = it },
@@ -234,12 +251,36 @@ fun HomeScreen(
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                val pasted = clipboard.getText()?.text?.trim().orEmpty()
+                                if (pasted.isNotEmpty()) ipOrInvite = pasted
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Rounded.ContentPaste, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.size(4.dp))
+                            Text(stringResource(R.string.paste_link), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        OutlinedButton(
+                            onClick = { qrImageLauncher.launch("image/*") },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Rounded.PhotoLibrary, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.size(4.dp))
+                            Text(stringResource(R.string.import_qr_image), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
                 }
             },
             confirmButton = {
                 Button(onClick = {
                     val trimmed = ipOrInvite.trim()
-                    val isInvite = trimmed.startsWith("adwan://connect")
+                    val isInvite = trimmed.startsWith("adwan://connect") || trimmed.startsWith("{")
                     if (trimmed.isNotBlank() && (name.isNotBlank() || isInvite)) {
                         onAddManualContact(name, trimmed)
                         showAddManualDialog = false

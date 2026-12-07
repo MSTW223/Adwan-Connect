@@ -108,4 +108,34 @@
     <string name="share_invite_link">مشاركة الرابط</string>
     <string name="invite_link_copied">تم نسخ رابط الاتصال</string>
     <string name="ip_or_invite_label">عنوان IP أو رابط الاتصال (adwan://...)</string>
+
+    <string name="network_settings_title">الشبكة وإعدادات الاتصال</string>
+    <string name="open_network_settings_btn">فتح إعدادات الشبكة والاتصال</string>
+    <string name="network_essentials_title">الأساسيات</string>
+    <string name="local_calling_enable_label">الاتصال عبر الشبكة المحلية (Wi-Fi / Hotspot)</string>
+    <string name="connection_status_title">حالة الاتصال</string>
+    <string name="status_signaling_label">مُرحّل الإشارات</string>
+    <string name="status_stun_label">خوادم STUN</string>
+    <string name="status_turn_label">خادم TURN</string>
+    <string name="test_network_btn">فحص الشبكة (Test Network)</string>
+    <string name="testing_network_btn">جارٍ فحص الشبكة…</string>
+    <string name="advanced_network_settings">الإعدادات المتقدمة للشبكة</string>
+    <string name="signaling_provider_title">مزوّد تبادل الإشارات</string>
+    <string name="provider_auto_hybrid">هجيني تلقائي (الشبكة المحلية + الإنترنت)</string>
+    <string name="provider_lan_only">الشبكة المحلية فقط (بدون إنترنت)</string>
+    <string name="provider_public_mqtt">مُرحّل الإنترنت المشفّر فقط (WSS)</string>
+    <string name="provider_custom_wss">خادم WebSocket مخصّص (WSS)</string>
+    <string name="custom_wss_label">رابط خادم الإشارات المخصص (wss://)</string>
+    <string name="stun_servers_title">خوادم STUN</string>
+    <string name="restore_default_stun_btn">استعادة خوادم STUN الرسمية</string>
+    <string name="turn_server_config_title">إعدادات TURN / Metered.ca</string>
+    <string name="fetch_verify_metered_btn">جلب والتحقق من رابط Metered TURN</string>
+    <string name="reset_network_defaults_btn">إعادة ضبط إعدادات الشبكة</string>
+    <string name="import_qr_image">استيراد QR من صورة</string>
+    <string name="rotate_connection_code">تدوير رمز الاتصال والمفتاح</string>
+    <string name="connection_code_rotated">تم تحديث رمز الاتصال بمفتاح تشفير جديد</string>
+    <string name="paste_link">لصق رابط</string>
+    <string name="call_status_reconnecting">جارٍ إعادة الاتصال…</string>
+    <string name="call_status_failed">تعذر الاتصال</string>
+    <string name="route_turn_relay_label">المسار: عبر خادم TURN</string>
 </resources>

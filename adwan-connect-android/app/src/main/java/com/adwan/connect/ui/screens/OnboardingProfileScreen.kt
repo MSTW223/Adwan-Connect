@@ -21,6 +21,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Router
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.VerifiedUser
@@ -34,6 +35,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -64,9 +66,11 @@ fun OnboardingProfileScreen(
 ) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
+    val codeVersion by viewModel.connectionCodeVersion.collectAsState()
     var nameInput by remember(initialName) { mutableStateOf(initialName) }
     var copiedNotice by remember { mutableStateOf(false) }
-    val qrBitmap = remember(localIp, nameInput) { viewModel.generateMyQrBitmap() }
+    var rotatedNotice by remember { mutableStateOf(false) }
+    val qrBitmap = remember(localIp, nameInput, codeVersion) { viewModel.generateMyQrBitmap() }
 
     Column(
         modifier = Modifier
@@ -137,6 +141,7 @@ fun OnboardingProfileScreen(
                             if (nameInput.isNotBlank()) viewModel.updateProfileName(nameInput)
                             clipboard.setText(AnnotatedString(viewModel.buildMyInviteDeepLink()))
                             copiedNotice = true
+                            rotatedNotice = false
                         },
                         modifier = Modifier.weight(1f)
                     ) {
@@ -161,11 +166,31 @@ fun OnboardingProfileScreen(
                         Text(stringResource(R.string.share_invite_link))
                     }
                 }
+
+                OutlinedButton(
+                    onClick = {
+                        viewModel.rotateConnectionCode()
+                        rotatedNotice = true
+                        copiedNotice = false
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.size(6.dp))
+                    Text("${stringResource(R.string.rotate_connection_code)} (v$codeVersion)")
+                }
+
                 if (copiedNotice) {
                     Text(
                         text = stringResource(R.string.invite_link_copied),
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.secondary
+                    )
+                } else if (rotatedNotice) {
+                    Text(
+                        text = stringResource(R.string.connection_code_rotated),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary
                     )
                 }
             }

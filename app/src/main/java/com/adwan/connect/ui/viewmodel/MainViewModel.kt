@@ -1,15 +1,19 @@
 package com.adwan.connect.ui.viewmodel
 
+import android.app.Application
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.os.LocaleListCompat
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.adwan.connect.core.qr.QrCodecManager
+import com.adwan.connect.core.qr.QrDecodeResult
 import com.adwan.connect.core.updater.AppUpdateManager
 import com.adwan.connect.core.webrtc.AdwanWebRtcManager
+import com.adwan.connect.core.webrtc.TurnConfigValidator
 import com.adwan.connect.data.local.SecurityKeyManager
 import com.adwan.connect.domain.model.AppUpdateInfo
 import com.adwan.connect.domain.model.AudioOutputRoute
@@ -24,9 +28,13 @@ import com.adwan.connect.domain.model.FileTransferProgress
 import com.adwan.connect.domain.model.IncomingCallInvitation
 import com.adwan.connect.domain.model.LocalPeer
 import com.adwan.connect.domain.model.MessageType
+import com.adwan.connect.domain.model.NetworkDiagnosticsSnapshot
+import com.adwan.connect.domain.model.NetworkProbeStatus
 import com.adwan.connect.domain.model.QrConnectPayload
 import com.adwan.connect.domain.model.SignalingEnvelope
+import com.adwan.connect.domain.model.SignalingProviderType
 import com.adwan.connect.domain.model.SignalingType
+import com.adwan.connect.domain.model.TurnServerStatus
 import com.adwan.connect.domain.model.VideoResolutionPreset
 import com.adwan.connect.domain.repository.ContactRepository
 import com.adwan.connect.domain.repository.DiscoveryRepository
@@ -40,6 +48,7 @@ import com.adwan.connect.service.IncomingCallSessionState
 import com.adwan.connect.service.LocalSignalingService
 import com.adwan.connect.service.TelecomActionCallbacks
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -49,6 +58,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.webrtc.VideoTrack
 import java.util.UUID
 import javax.inject.Inject
@@ -71,6 +81,7 @@ data class ActiveCallSession(
 
 @HiltViewModel
 class MainViewModel @Inject constructor(
+    private val app: Application,
     private val keyManager: SecurityKeyManager,
     private val contactRepository: ContactRepository,
     private val discoveryRepository: DiscoveryRepository,
@@ -84,6 +95,10 @@ class MainViewModel @Inject constructor(
 
     val selfUuid: String = keyManager.getOrCreateDeviceUuid()
     val selfFingerprint: String = keyManager.getIdentityFingerprint()
+    private val selfSignalingPubKey: String get() = keyManager.getSignalingPublicKeyBase64()
+
+    private val _connectionCodeVersion = MutableStateFlow(keyManager.getConnectionCodeVersion())
+    val connectionCodeVersion: StateFlow<Int> = _connectionCodeVersion.asStateFlow()
 
     private val _displayName = MutableStateFlow(keyManager.getDisplayName())
     val displayName: StateFlow<String> = _displayName.asStateFlow()
@@ -102,6 +117,15 @@ class MainViewModel @Inject constructor(
 
     private val _ringingTimeoutSec = MutableStateFlow(keyManager.getRingingTimeoutSec())
     val ringingTimeoutSec: StateFlow<Int> = _ringingTimeoutSec.asStateFlow()
+
+    private val _localCallingEnabled = MutableStateFlow(keyManager.isLocalCallingEnabled())
+    val localCallingEnabled: StateFlow<Boolean> = _localCallingEnabled.asStateFlow()
+
+    private val _signalingProvider = MutableStateFlow(keyManager.getSignalingProvider())
+    val signalingProvider: StateFlow<SignalingProviderType> = _signalingProvider.asStateFlow()
+
+    private val _customWssUrl = MutableStateFlow(keyManager.getCustomWssUrl())
+    val customWssUrl: StateFlow<String> = _customWssUrl.asStateFlow()
 
     private val _stunEnabled = MutableStateFlow(keyManager.isStunEnabled())
     val stunEnabled: StateFlow<Boolean> = _stunEnabled.asStateFlow()
@@ -123,6 +147,12 @@ class MainViewModel @Inject constructor(
 
     private val _internetRelayEnabled = MutableStateFlow(keyManager.isInternetRelayEnabled())
     val internetRelayEnabled: StateFlow<Boolean> = _internetRelayEnabled.asStateFlow()
+
+    private val _diagnosticsSnapshot = MutableStateFlow(NetworkDiagnosticsSnapshot())
+    val diagnosticsSnapshot: StateFlow<NetworkDiagnosticsSnapshot> = _diagnosticsSnapshot.asStateFlow()
+
+    private val _isTestingNetwork = MutableStateFlow(false)
+    val isTestingNetwork: StateFlow<Boolean> = _isTestingNetwork.asStateFlow()
 
     private val _activeCall = MutableStateFlow<ActiveCallSession?>(null)
     val activeCall: StateFlow<ActiveCallSession?> = _activeCall.asStateFlow()
@@ -152,6 +182,7 @@ class MainViewModel @Inject constructor(
     val remoteVideoTrack: StateFlow<VideoTrack?> = webRtcManager.remoteVideoTrack
     val localVideoTrack: StateFlow<VideoTrack?> = webRtcManager.localVideoTrackFlow
     val callStats: StateFlow<CallQualityStats> = webRtcManager.callStats
+    val turnServerStatus: StateFlow<TurnServerStatus> = webRtcManager.turnServerStatus
     val isScreenSharing: StateFlow<Boolean> = webRtcManager.isScreenSharing
     val fileTransfers: StateFlow<Map<String, FileTransferProgress>> = webRtcManager.fileTransferProgress
     val audioOutputRoute: StateFlow<AudioOutputRoute> = webRtcManager.selectedAudioRoute
@@ -161,7 +192,7 @@ class MainViewModel @Inject constructor(
     private var webRtcStartedForOutgoing: Boolean = false
 
     init {
-        signalingRepository.configureRelay(selfUuid, _internetRelayEnabled.value)
+        applySignalingConfiguration()
         if (_turnEnabled.value && _turnUrl.value.isNotBlank()) {
             webRtcManager.refreshDynamicTurnCredentialsAsync(_turnUrl.value)
         }
@@ -171,6 +202,20 @@ class MainViewModel @Inject constructor(
         observeWebRtcConnectionState()
         observeIncomingCoordinatorEvents()
         bindTelecomCallbacks()
+    }
+
+    private fun applySignalingConfiguration() {
+        signalingRepository.configureRelay(
+            selfUuid = selfUuid,
+            internetRelayEnabled = _internetRelayEnabled.value,
+            localCallingEnabled = _localCallingEnabled.value,
+            signalingProvider = _signalingProvider.value,
+            customWssUrl = _customWssUrl.value,
+            selfPrivateKeyB64 = keyManager.getSignalingPrivateKeyBase64(),
+            peerPublicKeyProvider = { targetUuid ->
+                contactRepository.getContactByUuid(targetUuid)?.signalingPublicKey
+            }
+        )
     }
 
     private fun bindTelecomCallbacks() {
@@ -215,7 +260,8 @@ class MainViewModel @Inject constructor(
                                 direction = CallDirection.MISSED,
                                 isVideo = inv.isVideoCall,
                                 durationSec = 0L,
-                                timestampEpochMs = System.currentTimeMillis()
+                                timestampEpochMs = System.currentTimeMillis(),
+                                connectionRoute = inv.route.name
                             )
                         )
                     }
@@ -279,6 +325,10 @@ class MainViewModel @Inject constructor(
     private fun observeIncomingSignals() {
         viewModelScope.launch {
             signalingRepository.incomingSignals.collect { envelope ->
+                if (envelope.senderPubKey.isNotBlank()) {
+                    contactRepository.updatePeerPublicKey(envelope.senderUuid, envelope.senderPubKey)
+                }
+
                 when (envelope.type) {
                     SignalingType.CALL_ACCEPT -> {
                         val active = _activeCall.value ?: return@collect
@@ -307,11 +357,8 @@ class MainViewModel @Inject constructor(
                     SignalingType.SDP_OFFER,
                     SignalingType.SDP_ANSWER,
                     SignalingType.ICE_CANDIDATE -> {
-                        // CRITICAL: NEVER jump to VideoCallScreen or auto-answer on incoming SDP_OFFER!
-                        // Only process SDP/ICE when user has accepted OR outgoing session is active.
                         val active = _activeCall.value
                         if (active == null || active.peerUuid != envelope.senderUuid) {
-                            // LocalSignalingService already handles incoming RING_WAKEUP / buffering early offers.
                             return@collect
                         }
                         if (envelope.type == SignalingType.SDP_ANSWER && active.lifecycleState == CallLifecycleState.OUTGOING_RINGING) {
@@ -367,6 +414,12 @@ class MainViewModel @Inject constructor(
         discoveryRepository.updateBroadcastIdentity(name.trim())
     }
 
+    fun rotateConnectionCode() {
+        val nextVer = keyManager.rotateSignalingKeyPair()
+        _connectionCodeVersion.value = nextVer
+        applySignalingConfiguration()
+    }
+
     fun savePeerAsContact(peer: LocalPeer) {
         viewModelScope.launch {
             contactRepository.upsertContact(
@@ -384,50 +437,98 @@ class MainViewModel @Inject constructor(
 
     fun addManualContact(name: String, ipOrInviteLink: String, port: Int = LocalSignalingService.LOCAL_WS_PORT) {
         val trimmedInput = ipOrInviteLink.trim()
-        val parsedInvite = qrCodecManager.decodeFromRawQr(trimmedInput)
-        viewModelScope.launch {
-            if (parsedInvite != null) {
-                contactRepository.upsertContact(
-                    Contact(
-                        uuid = parsedInvite.uuid,
-                        displayName = name.trim().ifBlank { parsedInvite.name },
-                        lastKnownIp = parsedInvite.ip,
-                        wsPort = parsedInvite.port,
-                        fingerprint = parsedInvite.fp,
-                        isVerified = parsedInvite.fp.isNotBlank()
-                    )
-                )
-            } else {
-                val syntheticUuid = "manual-${trimmedInput.replace('.', '-').replace(':', '-')}"
-                contactRepository.upsertContact(
-                    Contact(
-                        uuid = syntheticUuid,
-                        displayName = name.trim(),
-                        lastKnownIp = trimmedInput,
-                        wsPort = port,
-                        fingerprint = "PENDING_VERIFICATION",
-                        isVerified = false
-                    )
-                )
+        if (trimmedInput.startsWith("adwan://connect") || trimmedInput.startsWith("{")) {
+            when (val res = qrCodecManager.decodeWithValidation(trimmedInput, selfUuid)) {
+                is QrDecodeResult.Success -> {
+                    val p = res.payload
+                    viewModelScope.launch {
+                        contactRepository.upsertContact(
+                            Contact(
+                                uuid = p.uuid,
+                                displayName = name.trim().ifBlank { p.name },
+                                lastKnownIp = p.ip,
+                                wsPort = p.port,
+                                fingerprint = p.fp,
+                                isVerified = p.fp.isNotBlank(),
+                                signalingPublicKey = p.pubKey
+                            )
+                        )
+                    }
+                }
+                is QrDecodeResult.SelfCodeRejected -> {
+                    _callNoticeMessage.value = "Cannot add your own device code"
+                }
+                is QrDecodeResult.Invalid -> {
+                    _callNoticeMessage.value = res.reason
+                }
             }
+            return
+        }
+
+        viewModelScope.launch {
+            val syntheticUuid = "manual-${trimmedInput.replace('.', '-').replace(':', '-')}"
+            contactRepository.upsertContact(
+                Contact(
+                    uuid = syntheticUuid,
+                    displayName = name.trim(),
+                    lastKnownIp = trimmedInput,
+                    wsPort = port,
+                    fingerprint = "PENDING_VERIFICATION",
+                    isVerified = false
+                )
+            )
         }
     }
 
     fun handleScannedQr(rawQr: String): QrConnectPayload? {
-        val payload = qrCodecManager.decodeFromRawQr(rawQr) ?: return null
-        viewModelScope.launch {
-            contactRepository.upsertContact(
-                Contact(
-                    uuid = payload.uuid,
-                    displayName = payload.name,
-                    lastKnownIp = payload.ip,
-                    wsPort = payload.port,
-                    fingerprint = payload.fp,
-                    isVerified = true
-                )
-            )
+        return when (val res = qrCodecManager.decodeWithValidation(rawQr, selfUuid)) {
+            is QrDecodeResult.Success -> {
+                val payload = res.payload
+                viewModelScope.launch {
+                    contactRepository.upsertContact(
+                        Contact(
+                            uuid = payload.uuid,
+                            displayName = payload.name,
+                            lastKnownIp = payload.ip,
+                            wsPort = payload.port,
+                            fingerprint = payload.fp,
+                            isVerified = true,
+                            signalingPublicKey = payload.pubKey
+                        )
+                    )
+                }
+                payload
+            }
+            is QrDecodeResult.SelfCodeRejected -> {
+                _callNoticeMessage.value = "Cannot add your own device QR code"
+                null
+            }
+            is QrDecodeResult.Invalid -> {
+                _callNoticeMessage.value = res.reason
+                null
+            }
         }
-        return payload
+    }
+
+    fun importQrFromImageUri(uri: Uri, onImported: (QrConnectPayload) -> Unit = {}) {
+        viewModelScope.launch {
+            val rawText = withContext(Dispatchers.IO) {
+                runCatching {
+                    app.contentResolver.openInputStream(uri)?.use { stream ->
+                        val options = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.ARGB_8888 }
+                        val bmp = BitmapFactory.decodeStream(stream, null, options) ?: return@use null
+                        qrCodecManager.decodeQrFromBitmap(bmp)
+                    }
+                }.getOrNull()
+            }
+            if (rawText.isNullOrBlank()) {
+                _callNoticeMessage.value = "No valid Adwan Connect QR code found in image"
+                return@launch
+            }
+            handleScannedQr(rawText)?.let { payload ->
+                onImported(payload)
+            }
+        }
     }
 
     fun buildMyInviteDeepLink(): String = qrCodecManager.encodeToDeepLink(
@@ -436,7 +537,9 @@ class MainViewModel @Inject constructor(
             name = _displayName.value,
             ip = localIp.value,
             port = LocalSignalingService.LOCAL_WS_PORT,
-            fp = selfFingerprint
+            fp = selfFingerprint,
+            pubKey = selfSignalingPubKey,
+            codeVersion = _connectionCodeVersion.value
         )
     )
 
@@ -479,11 +582,12 @@ class MainViewModel @Inject constructor(
                     senderFingerprint = selfFingerprint,
                     senderAvatarUri = keyManager.getAvatarUri(),
                     targetUuid = peerUuid,
-                    isVideoCall = isVideo
+                    isVideoCall = isVideo,
+                    senderPubKey = selfSignalingPubKey
                 )
             )
             if (!sent) {
-                _callNoticeMessage.value = "Unable to reach ${peerName} on network"
+                _callNoticeMessage.value = "Unable to reach $peerName on network"
                 endActiveCall(sendSignal = false)
                 return@launch
             }
@@ -511,6 +615,7 @@ class MainViewModel @Inject constructor(
             selfIp = localIp.value,
             selfPort = LocalSignalingService.LOCAL_WS_PORT,
             selfFingerprint = selfFingerprint,
+            selfPubKey = selfSignalingPubKey,
             targetPeerUuid = session.peerUuid,
             preset = _videoPreset.value,
             enableThermalGuard = _thermalGuardEnabled.value,
@@ -556,6 +661,7 @@ class MainViewModel @Inject constructor(
             selfIp = localIp.value,
             selfPort = LocalSignalingService.LOCAL_WS_PORT,
             selfFingerprint = selfFingerprint,
+            selfPubKey = selfSignalingPubKey,
             targetPeerUuid = invitation.peerUuid,
             preset = _videoPreset.value,
             enableThermalGuard = _thermalGuardEnabled.value,
@@ -577,7 +683,6 @@ class MainViewModel @Inject constructor(
         telecomController.markCallActive(invitation.callId, audioOutputRoute.value)
         webRtcManager.reapplyAudioRoute()
 
-        // Notify caller that callee answered so caller launches offer/audio stream
         sendReplySignal(
             invitation.peerIp,
             invitation.peerPort,
@@ -587,7 +692,6 @@ class MainViewModel @Inject constructor(
             invitation.isVideoCall
         )
 
-        // If an early SDP_OFFER was buffered before Answer, process it immediately now
         incomingCallCoordinator.consumeEarlyOffer(invitation.callId, invitation.peerUuid)?.let { earlyOffer ->
             webRtcManager.handleRemoteSignal(
                 envelope = earlyOffer,
@@ -658,7 +762,8 @@ class MainViewModel @Inject constructor(
                     senderPort = LocalSignalingService.LOCAL_WS_PORT,
                     senderFingerprint = selfFingerprint,
                     targetUuid = peerUuid,
-                    isVideoCall = isVideoCall
+                    isVideoCall = isVideoCall,
+                    senderPubKey = selfSignalingPubKey
                 )
             )
         }
@@ -720,6 +825,8 @@ class MainViewModel @Inject constructor(
             SignalingType.CALL_END
         }
 
+        val routeLabel = callStats.value.candidateTypeLabel.ifBlank { connectionRoute.value.name }
+
         viewModelScope.launch {
             if (sendSignal) {
                 signalingRepository.sendSignal(
@@ -734,7 +841,8 @@ class MainViewModel @Inject constructor(
                         senderPort = LocalSignalingService.LOCAL_WS_PORT,
                         senderFingerprint = selfFingerprint,
                         targetUuid = current.peerUuid,
-                        isVideoCall = current.isVideoCall
+                        isVideoCall = current.isVideoCall,
+                        senderPubKey = selfSignalingPubKey
                     )
                 )
             }
@@ -745,7 +853,8 @@ class MainViewModel @Inject constructor(
                     direction = current.direction,
                     isVideo = current.isVideoCall,
                     durationSec = durationSec,
-                    timestampEpochMs = current.startedAtMs
+                    timestampEpochMs = current.startedAtMs,
+                    connectionRoute = routeLabel
                 )
             )
         }
@@ -802,20 +911,27 @@ class MainViewModel @Inject constructor(
         _darkMode.value = enabled
     }
 
-    fun saveIceServerSettings(
-        internetRelayEnabled: Boolean = _internetRelayEnabled.value,
+    fun saveNetworkSettings(
+        localCallingEnabled: Boolean,
+        internetRelayEnabled: Boolean,
+        signalingProvider: SignalingProviderType,
+        customWssUrl: String,
         stunEnabled: Boolean,
-        stunUrl: String,
+        stunText: String,
         turnEnabled: Boolean,
         turnUrl: String,
         turnUsername: String,
         turnPassword: String
     ) {
-        val cleanStun = stunUrl.trim().ifBlank { SecurityKeyManager.DEFAULT_STUN_URL }
+        val cleanStun = stunText.trim().ifBlank { TurnConfigValidator.DEFAULT_STUN_LIST_TEXT }
         val cleanTurn = turnUrl.trim()
         val cleanUser = turnUsername.trim()
+        val cleanCustomWss = customWssUrl.trim()
 
+        keyManager.setLocalCallingEnabled(localCallingEnabled)
         keyManager.setInternetRelayEnabled(internetRelayEnabled)
+        keyManager.setSignalingProvider(signalingProvider)
+        keyManager.setCustomWssUrl(cleanCustomWss)
         keyManager.setStunEnabled(stunEnabled)
         keyManager.setStunUrl(cleanStun)
         keyManager.setTurnEnabled(turnEnabled)
@@ -823,7 +939,10 @@ class MainViewModel @Inject constructor(
         keyManager.setTurnUsername(cleanUser)
         keyManager.setTurnPassword(turnPassword)
 
+        _localCallingEnabled.value = localCallingEnabled
         _internetRelayEnabled.value = internetRelayEnabled
+        _signalingProvider.value = signalingProvider
+        _customWssUrl.value = cleanCustomWss
         _stunEnabled.value = stunEnabled
         _stunUrl.value = cleanStun
         _turnEnabled.value = turnEnabled
@@ -831,10 +950,66 @@ class MainViewModel @Inject constructor(
         _turnUsername.value = cleanUser
         _turnPassword.value = turnPassword
 
-        signalingRepository.configureRelay(selfUuid, internetRelayEnabled)
+        if (localCallingEnabled) {
+            discoveryRepository.startDiscovery(selfUuid, _displayName.value, LocalSignalingService.LOCAL_WS_PORT, selfFingerprint)
+        } else {
+            discoveryRepository.stopDiscovery()
+        }
+
+        applySignalingConfiguration()
+
         if (turnEnabled && cleanTurn.isNotBlank()) {
             webRtcManager.refreshDynamicTurnCredentialsAsync(cleanTurn)
         }
+    }
+
+    fun fetchAndVerifyMeteredTurn(url: String) {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                webRtcManager.fetchAndVerifyMeteredTurn(url)
+            }
+        }
+    }
+
+    fun runNetworkDiagnostics() {
+        if (_isTestingNetwork.value) return
+        _isTestingNetwork.value = true
+        _diagnosticsSnapshot.value = _diagnosticsSnapshot.value.copy(status = NetworkProbeStatus.TESTING)
+
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                webRtcManager.testNetworkConnectivity(
+                    localIp = localIp.value,
+                    stunEnabled = _stunEnabled.value,
+                    stunUrl = _stunUrl.value,
+                    turnEnabled = _turnEnabled.value,
+                    turnUrl = _turnUrl.value,
+                    turnUsername = _turnUsername.value,
+                    turnPassword = _turnPassword.value,
+                    signalingProviderLabel = _signalingProvider.value.name,
+                    signalingProbe = { signalingRepository.testRelayConnectivity() }
+                )
+            }
+            _diagnosticsSnapshot.value = result
+            _isTestingNetwork.value = false
+        }
+    }
+
+    fun resetNetworkSettingsToDefaults() {
+        keyManager.resetNetworkSettings()
+        _localCallingEnabled.value = keyManager.isLocalCallingEnabled()
+        _internetRelayEnabled.value = keyManager.isInternetRelayEnabled()
+        _signalingProvider.value = keyManager.getSignalingProvider()
+        _customWssUrl.value = keyManager.getCustomWssUrl()
+        _stunEnabled.value = keyManager.isStunEnabled()
+        _stunUrl.value = keyManager.getStunUrl()
+        _turnEnabled.value = keyManager.isTurnEnabled()
+        _turnUrl.value = keyManager.getTurnUrl()
+        _turnUsername.value = keyManager.getTurnUsername()
+        _turnPassword.value = keyManager.getTurnPassword()
+        _diagnosticsSnapshot.value = NetworkDiagnosticsSnapshot()
+        discoveryRepository.startDiscovery(selfUuid, _displayName.value, LocalSignalingService.LOCAL_WS_PORT, selfFingerprint)
+        applySignalingConfiguration()
     }
 
     fun checkForUpdates() {

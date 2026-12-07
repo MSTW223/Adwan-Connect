@@ -181,14 +181,14 @@ export default function App() {
             <div className="p-6 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] space-y-3">
               <Wifi className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
               <h2 className="text-base font-semibold text-slate-900 dark:text-white">
-                02. LAN-First Signaling &amp; Configurable STUN/TURN
+                02. 3-Tier Hybrid Calling &amp; ECIES Signaling
               </h2>
               <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
-                Prioritizes NSD/UDP discovery on port{' '}
-                <span className="font-mono tabular-nums">45678</span> and embedded Ktor WebSockets
-                on port <span className="font-mono tabular-nums">8443</span>, with user-toggleable{' '}
-                <span className="font-mono tabular-nums">STUN / TURN</span> ICE servers and optional
-                custom WebSocket relay.
+                Unites NSD/UDP discovery on port <span className="font-mono tabular-nums">45678</span>{' '}
+                and Ktor WebSockets (<span className="font-mono tabular-nums">:8443</span>) with
+                verified public <span className="font-mono tabular-nums">STUN</span> and Metered /
+                Coturn <span className="font-mono tabular-nums">TURN</span> relays, protected by
+                ECIES P-256 + HKDF-SHA256 + AES-256-GCM and per-call ICE queueing.
               </p>
             </div>
 
@@ -232,7 +232,7 @@ export default function App() {
                 </li>
                 <li>
                   Open the <strong className="text-slate-900 dark:text-white">Actions</strong> tab or push
-                  a tag (<span className="font-mono text-xs">v1.1.3</span>) to run unit tests, build{' '}
+                  a tag (<span className="font-mono text-xs">v1.2.0</span>) to run unit tests, build{' '}
                   <span className="font-mono text-xs">app-release.apk</span>, and publish{' '}
                   <span className="font-mono text-xs">update.json</span> to GitHub Releases.
                 </li>
@@ -240,9 +240,9 @@ export default function App() {
 
               <div className="pt-2 border-t border-slate-200 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400 space-y-1">
                 <div>
-                  Included v1.1.3 updates: Built-in AES-GCM encrypted MQTT-over-WSS internet
-                  signaling relay (zero VPS), WebRTC WAN ICE buffering fix, Metered 20GB free TURN
-                  API URL support, and automatic video speaker / voice earpiece defaults.
+                  Included v1.2.0 updates: 3-tier Hybrid Local/STUN/TURN calling, ECIES P-256 +
+                  ReplayProtectionGuard signaling security, dedicated IceCandidateQueue, QR image
+                  import &amp; key rotation, and Network &amp; Connectivity Settings diagnostics.
                 </div>
               </div>
             </div>

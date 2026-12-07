@@ -5,7 +5,7 @@ import com.adwan.connect.core.webrtc.IceServerHelper
 import com.adwan.connect.core.webrtc.IceServerSpec
 import com.adwan.connect.core.webrtc.OpusSdpHelper
 import com.adwan.connect.data.network.MqttWsCodec
-import com.adwan.connect.data.network.SignalCryptoHelper
+import com.adwan.connect.core.network.SignalCryptoHelper
 import com.adwan.connect.domain.model.AudioOutputRoute
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

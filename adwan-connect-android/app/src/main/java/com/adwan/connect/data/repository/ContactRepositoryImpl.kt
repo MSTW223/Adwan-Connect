@@ -33,7 +33,8 @@ class ContactRepositoryImpl @Inject constructor(
                     fingerprint = it.fingerprint,
                     avatarUri = it.avatarUri,
                     isVerified = it.isVerified,
-                    lastConnectedEpochMs = it.lastConnectedEpochMs
+                    lastConnectedEpochMs = it.lastConnectedEpochMs,
+                    signalingPublicKey = it.signalingPublicKey
                 )
             }
         }
@@ -48,7 +49,8 @@ class ContactRepositoryImpl @Inject constructor(
                     direction = it.direction,
                     isVideo = it.isVideo,
                     durationSec = it.durationSec,
-                    timestampEpochMs = it.timestampEpochMs
+                    timestampEpochMs = it.timestampEpochMs,
+                    connectionRoute = it.connectionRoute
                 )
             }
         }
@@ -82,11 +84,17 @@ class ContactRepositoryImpl @Inject constructor(
             fingerprint = e.fingerprint,
             avatarUri = e.avatarUri,
             isVerified = e.isVerified,
-            lastConnectedEpochMs = e.lastConnectedEpochMs
+            lastConnectedEpochMs = e.lastConnectedEpochMs,
+            signalingPublicKey = e.signalingPublicKey
         )
     }
 
     override suspend fun upsertContact(contact: Contact) {
+        val existingPubKey = if (contact.signalingPublicKey.isBlank()) {
+            contactDao.getByUuid(contact.uuid)?.signalingPublicKey.orEmpty()
+        } else {
+            contact.signalingPublicKey
+        }
         contactDao.upsert(
             ContactEntity(
                 uuid = contact.uuid,
@@ -96,7 +104,8 @@ class ContactRepositoryImpl @Inject constructor(
                 fingerprint = contact.fingerprint,
                 avatarUri = contact.avatarUri,
                 isVerified = contact.isVerified,
-                lastConnectedEpochMs = contact.lastConnectedEpochMs
+                lastConnectedEpochMs = contact.lastConnectedEpochMs,
+                signalingPublicKey = existingPubKey
             )
         )
     }
@@ -118,6 +127,12 @@ class ContactRepositoryImpl @Inject constructor(
         )
     }
 
+    override suspend fun updatePeerPublicKey(uuid: String, publicKey: String) {
+        if (publicKey.isNotBlank()) {
+            contactDao.updatePublicKeyByUuid(uuid, publicKey)
+        }
+    }
+
     override suspend fun markContactVerified(uuid: String, verified: Boolean) {
         contactDao.updateVerified(uuid, verified)
     }
@@ -135,7 +150,8 @@ class ContactRepositoryImpl @Inject constructor(
                 direction = record.direction,
                 isVideo = record.isVideo,
                 durationSec = record.durationSec,
-                timestampEpochMs = record.timestampEpochMs
+                timestampEpochMs = record.timestampEpochMs,
+                connectionRoute = record.connectionRoute
             )
         )
     }

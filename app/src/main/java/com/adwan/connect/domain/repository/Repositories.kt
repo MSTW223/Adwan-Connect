@@ -7,6 +7,7 @@ import com.adwan.connect.domain.model.ConnectionRoute
 import com.adwan.connect.domain.model.Contact
 import com.adwan.connect.domain.model.LocalPeer
 import com.adwan.connect.domain.model.SignalingEnvelope
+import com.adwan.connect.domain.model.SignalingProviderType
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -19,6 +20,7 @@ interface ContactRepository {
     suspend fun getContactByUuid(uuid: String): Contact?
     suspend fun upsertContact(contact: Contact)
     suspend fun syncPeerIpByUuid(uuid: String, newIp: String, newPort: Int, displayName: String, fingerprint: String)
+    suspend fun updatePeerPublicKey(uuid: String, publicKey: String)
     suspend fun markContactVerified(uuid: String, verified: Boolean)
     suspend fun deleteContact(uuid: String)
     suspend fun insertCallRecord(record: CallRecord)
@@ -39,10 +41,19 @@ interface SignalingRepository {
     val isHybridServerConnected: StateFlow<Boolean>
     val activeConnectionRoute: StateFlow<ConnectionRoute>
     val networkChangeEvents: SharedFlow<Unit>
-    fun configureRelay(selfUuid: String, internetRelayEnabled: Boolean)
+    fun configureRelay(
+        selfUuid: String,
+        internetRelayEnabled: Boolean,
+        localCallingEnabled: Boolean = true,
+        signalingProvider: SignalingProviderType = SignalingProviderType.AUTO_HYBRID,
+        customWssUrl: String = "",
+        selfPrivateKeyB64: String = "",
+        peerPublicKeyProvider: suspend (String) -> String? = { null }
+    )
     fun startLocalServer(port: Int = 8443)
     fun stopLocalServer()
     suspend fun sendSignal(targetIp: String, targetPort: Int, envelope: SignalingEnvelope): Boolean
+    suspend fun testRelayConnectivity(): Pair<Boolean, String>
 }
 
 interface UpdaterRepository {

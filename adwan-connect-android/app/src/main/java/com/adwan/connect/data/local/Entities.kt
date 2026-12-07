@@ -4,6 +4,7 @@ import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
 import com.adwan.connect.domain.model.CallDirection
+import com.adwan.connect.domain.model.ConnectionRoute
 import com.adwan.connect.domain.model.MessageType
 
 @Entity(
@@ -18,7 +19,8 @@ data class ContactEntity(
     val fingerprint: String,
     val avatarUri: String? = null,
     val isVerified: Boolean = false,
-    val lastConnectedEpochMs: Long
+    val lastConnectedEpochMs: Long,
+    val signalingPublicKey: String = ""
 )
 
 @Entity(
@@ -32,7 +34,8 @@ data class CallHistoryEntity(
     val direction: CallDirection,
     val isVideo: Boolean,
     val durationSec: Long,
-    val timestampEpochMs: Long
+    val timestampEpochMs: Long,
+    val connectionRoute: String = ConnectionRoute.LAN_LOCAL.name
 )
 
 @Entity(

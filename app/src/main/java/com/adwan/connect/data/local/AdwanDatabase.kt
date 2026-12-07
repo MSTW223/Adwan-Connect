@@ -32,7 +32,7 @@ class AdwanTypeConverters {
         CallHistoryEntity::class,
         ChatMessageEntity::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = true
 )
 @TypeConverters(AdwanTypeConverters::class)
@@ -45,13 +45,13 @@ abstract class AdwanDatabase : RoomDatabase() {
         const val DB_NAME = "adwan_connect_encrypted.db"
 
         /**
-         * Explicit forward migration scaffold preserving existing SQLCipher user contacts,
+         * Non-destructive forward migration preserving all existing SQLCipher contacts,
          * call history, and encrypted chat messages across APK updates.
-         * Never use fallbackToDestructiveMigration().
          */
         val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE call_history ADD COLUMN connectionRoute TEXT NOT NULL DEFAULT 'LAN_LOCAL'")
+                db.execSQL("ALTER TABLE contacts ADD COLUMN signalingPublicKey TEXT NOT NULL DEFAULT ''")
             }
         }
 

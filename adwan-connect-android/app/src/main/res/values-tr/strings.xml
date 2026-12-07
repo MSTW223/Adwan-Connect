@@ -108,4 +108,34 @@
     <string name="share_invite_link">Linki Paylaş</string>
     <string name="invite_link_copied">Bağlantı linki kopyalandı</string>
     <string name="ip_or_invite_label">IP Adresi veya Davet Linki (adwan://...)</string>
+
+    <string name="network_settings_title">Ağ ve Bağlantı Ayarları</string>
+    <string name="open_network_settings_btn">Ağ ve Bağlantı Ayarlarını Aç</string>
+    <string name="network_essentials_title">Temel Bağlantı Ayarları</string>
+    <string name="local_calling_enable_label">Yerel Ağ Araması (Wi-Fi / Hotspot)</string>
+    <string name="connection_status_title">Bağlantı Durumu</string>
+    <string name="status_signaling_label">Sinyal Aktarıcı</string>
+    <string name="status_stun_label">STUN Sunucuları</string>
+    <string name="status_turn_label">TURN Aktarıcı</string>
+    <string name="test_network_btn">Ağı Test Et</string>
+    <string name="testing_network_btn">Ağ Test Ediliyor…</string>
+    <string name="advanced_network_settings">Gelişmiş Ağ Ayarları</string>
+    <string name="signaling_provider_title">Sinyal Sağlayıcı</string>
+    <string name="provider_auto_hybrid">Otomatik Hibrit (Yerel + İnternet)</string>
+    <string name="provider_lan_only">Yalnızca Yerel Ağ (Çevrimdışı Mod)</string>
+    <string name="provider_public_mqtt">Yalnızca Şifreli İnternet Aktarıcı (WSS)</string>
+    <string name="provider_custom_wss">Özel WebSocket Sunucusu (WSS)</string>
+    <string name="custom_wss_label">Özel WSS Sinyal URL\'si</string>
+    <string name="stun_servers_title">STUN Sunucuları</string>
+    <string name="restore_default_stun_btn">Resmi STUN Sunucularını Geri Yükle</string>
+    <string name="turn_server_config_title">TURN / Metered.ca Yapılandırması</string>
+    <string name="fetch_verify_metered_btn">Metered TURN\'ü Al ve Doğrula</string>
+    <string name="reset_network_defaults_btn">Ağ Ayarlarını Sıfırla</string>
+    <string name="import_qr_image">Görselden QR İçe Aktar</string>
+    <string name="rotate_connection_code">Bağlantı Kodunu Yenile</string>
+    <string name="connection_code_rotated">Bağlantı kodu yeni anahtarla yenilendi</string>
+    <string name="paste_link">Link Yapıştır</string>
+    <string name="call_status_reconnecting">Yeniden bağlanıyor…</string>
+    <string name="call_status_failed">Bağlantı Başarısız</string>
+    <string name="route_turn_relay_label">Yol: TURN Aktarıcı Kullanılıyor</string>
 </resources>

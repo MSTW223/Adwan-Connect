@@ -56,21 +56,36 @@ class LocalSignalingService : Service() {
         val uuid = keyManager.getOrCreateDeviceUuid()
         val name = keyManager.getDisplayName()
         val fp = keyManager.getIdentityFingerprint()
+        val privKey = keyManager.getSignalingPrivateKeyBase64()
 
-        signalingRepository.configureRelay(uuid, keyManager.isInternetRelayEnabled())
+        signalingRepository.configureRelay(
+            selfUuid = uuid,
+            internetRelayEnabled = keyManager.isInternetRelayEnabled(),
+            localCallingEnabled = keyManager.isLocalCallingEnabled(),
+            signalingProvider = keyManager.getSignalingProvider(),
+            customWssUrl = keyManager.getCustomWssUrl(),
+            selfPrivateKeyB64 = privKey,
+            peerPublicKeyProvider = { targetUuid ->
+                contactRepository.getContactByUuid(targetUuid)?.signalingPublicKey
+            }
+        )
         signalingRepository.startLocalServer(LOCAL_WS_PORT)
-        discoveryRepository.startDiscovery(uuid, name, LOCAL_WS_PORT, fp)
+        if (keyManager.isLocalCallingEnabled()) {
+            discoveryRepository.startDiscovery(uuid, name, LOCAL_WS_PORT, fp)
+        }
 
         scope.launch {
             signalingRepository.incomingSignals.collect { envelope ->
+                if (envelope.senderPubKey.isNotBlank()) {
+                    contactRepository.updatePeerPublicKey(envelope.senderUuid, envelope.senderPubKey)
+                }
+
                 when (envelope.type) {
                     SignalingType.RING_WAKEUP -> {
                         handleIncomingInvitation(envelope)
                     }
 
                     SignalingType.SDP_OFFER -> {
-                        // Buffer offer cleanly; if caller didn't send RING_WAKEUP first (legacy peer),
-                        // still trigger incoming invitation UI instead of auto-answering!
                         val key = envelope.callId.ifBlank { envelope.senderUuid }
                         incomingCallCoordinator.bufferEarlyOffer(key, envelope)
                         if (incomingCallCoordinator.activeInvitation.value == null &&
@@ -97,7 +112,8 @@ class LocalSignalingService : Service() {
                                     direction = CallDirection.MISSED,
                                     isVideo = cancelled.isVideoCall,
                                     durationSec = 0L,
-                                    timestampEpochMs = System.currentTimeMillis()
+                                    timestampEpochMs = System.currentTimeMillis(),
+                                    connectionRoute = cancelled.route.name
                                 )
                             )
                         }
@@ -123,7 +139,8 @@ class LocalSignalingService : Service() {
                     senderPort = LOCAL_WS_PORT,
                     senderFingerprint = keyManager.getIdentityFingerprint(),
                     targetUuid = envelope.senderUuid,
-                    isVideoCall = envelope.isVideoCall
+                    isVideoCall = envelope.isVideoCall,
+                    senderPubKey = keyManager.getSignalingPublicKeyBase64()
                 )
             )
             return
@@ -140,7 +157,6 @@ class LocalSignalingService : Service() {
 
         telecomController.addIncomingCall(invitation.callId, invitation.peerName, invitation.isVideoCall)
 
-        // Post CallStyle notification (also handles full-screen intent when locked/backgrounded)
         val showIntent = Intent(this@LocalSignalingService, CallForegroundService::class.java).apply {
             action = CallForegroundService.ACTION_SHOW_INCOMING
             putExtra(CallForegroundService.EXTRA_CALL_ID, invitation.callId)

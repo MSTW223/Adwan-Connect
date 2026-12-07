@@ -5,8 +5,12 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import com.adwan.connect.BuildConfig
+import com.adwan.connect.core.network.RemoteSignalingTransport
+import com.adwan.connect.core.network.ReplayProtectionGuard
+import com.adwan.connect.core.network.SignalCryptoHelper
 import com.adwan.connect.domain.model.ConnectionRoute
 import com.adwan.connect.domain.model.SignalingEnvelope
+import com.adwan.connect.domain.model.SignalingProviderType
 import com.adwan.connect.domain.repository.SignalingRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
 import io.ktor.client.HttpClient
@@ -49,73 +53,10 @@ import okhttp3.WebSocketListener
 import okio.ByteString
 import okio.ByteString.Companion.toByteString
 import java.io.ByteArrayOutputStream
-import java.security.MessageDigest
-import java.security.SecureRandom
-import java.util.Base64
 import java.util.concurrent.TimeUnit
-import javax.crypto.Cipher
-import javax.crypto.spec.GCMParameterSpec
-import javax.crypto.spec.SecretKeySpec
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.time.Duration.Companion.seconds
-
-internal object SignalCryptoHelper {
-    private const val PREFIX = "ENC1:"
-    private const val GCM_IV_LEN = 12
-    private const val GCM_TAG_BITS = 128
-    private val random = SecureRandom()
-
-    fun deriveTopic(uuid: String): String {
-        val hash = sha256("adwan-topic:$uuid").joinToString("") { "%02x".format(it) }
-        return "adwan/v1/sig/${hash.take(24)}"
-    }
-
-    fun isRealDeviceUuid(uuid: String): Boolean {
-        val clean = uuid.trim()
-        return clean.isNotBlank() && !clean.startsWith("manual-")
-    }
-
-    fun isPrivateOrUnroutableIp(ip: String): Boolean {
-        val clean = ip.trim()
-        if (clean.isBlank() || clean == "0.0.0.0" || clean == "127.0.0.1" || clean == "::1") return true
-        if (clean.startsWith("10.") || clean.startsWith("192.168.") || clean.startsWith("169.254.")) return true
-        if (clean.startsWith("172.")) {
-            val secondOctet = clean.removePrefix("172.").substringBefore('.').toIntOrNull()
-            if (secondOctet != null && secondOctet in 16..31) return true
-        }
-        return false
-    }
-
-    fun encryptForPeer(targetUuid: String, plaintext: String): String {
-        val key = SecretKeySpec(sha256("adwan-sig-v1:$targetUuid"), "AES")
-        val iv = ByteArray(GCM_IV_LEN).also { random.nextBytes(it) }
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.ENCRYPT_MODE, key, GCMParameterSpec(GCM_TAG_BITS, iv))
-        val encrypted = cipher.doFinal(plaintext.toByteArray(Charsets.UTF_8))
-        val combined = ByteArray(iv.size + encrypted.size)
-        System.arraycopy(iv, 0, combined, 0, iv.size)
-        System.arraycopy(encrypted, 0, combined, iv.size, encrypted.size)
-        return PREFIX + Base64.getEncoder().encodeToString(combined)
-    }
-
-    fun decryptForSelf(selfUuid: String, payload: String): String? {
-        if (!payload.startsWith(PREFIX)) return null
-        return runCatching {
-            val combined = Base64.getDecoder().decode(payload.removePrefix(PREFIX))
-            if (combined.size <= GCM_IV_LEN) return null
-            val iv = combined.copyOfRange(0, GCM_IV_LEN)
-            val cipherBytes = combined.copyOfRange(GCM_IV_LEN, combined.size)
-            val key = SecretKeySpec(sha256("adwan-sig-v1:$selfUuid"), "AES")
-            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-            cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(GCM_TAG_BITS, iv))
-            String(cipher.doFinal(cipherBytes), Charsets.UTF_8)
-        }.getOrNull()
-    }
-
-    private fun sha256(input: String): ByteArray =
-        MessageDigest.getInstance("SHA-256").digest(input.toByteArray(Charsets.UTF_8))
-}
 
 internal data class MqttInboundPacket(
     val packetType: Int,
@@ -154,7 +95,7 @@ internal object MqttWsCodec {
         val body = ByteArrayOutputStream()
         writeUtf8(body, topic)
         body.write(payload)
-        return wrapPacket(0x30, body.toByteArray()) // QoS 0, non-retained
+        return wrapPacket(0x30, body.toByteArray())
     }
 
     fun buildPingReqPacket(): ByteArray = byteArrayOf(0xC0.toByte(), 0x00)
@@ -181,7 +122,6 @@ internal object MqttWsCodec {
                 }
                 multiplier *= 128
                 if (multiplier > 128 * 128 * 128) {
-                    // Malformed stream; reset buffer
                     streamBuffer.reset()
                     return out
                 }
@@ -262,7 +202,7 @@ internal object MqttWsCodec {
 @Singleton
 class LocalSignalingRepositoryImpl @Inject constructor(
     @ApplicationContext private val context: Context
-) : SignalingRepository {
+) : SignalingRepository, RemoteSignalingTransport {
 
     companion object {
         private val PUBLIC_MQTT_WSS_BROKERS = listOf(
@@ -271,8 +211,12 @@ class LocalSignalingRepositoryImpl @Inject constructor(
         )
     }
 
+    override val providerName: String
+        get() = signalingProvider.name
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val json = Json { ignoreUnknownKeys = true }
+    private val replayGuard = ReplayProtectionGuard()
     private val connectivityManager by lazy {
         context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
     }
@@ -296,7 +240,22 @@ class LocalSignalingRepositoryImpl @Inject constructor(
     private var selfUuid: String = ""
 
     @Volatile
+    private var selfPrivateKeyB64: String = ""
+
+    @Volatile
+    private var localCallingEnabled: Boolean = true
+
+    @Volatile
     private var internetRelayEnabled: Boolean = true
+
+    @Volatile
+    private var signalingProvider: SignalingProviderType = SignalingProviderType.AUTO_HYBRID
+
+    @Volatile
+    private var customWssUrl: String = ""
+
+    @Volatile
+    private var peerPublicKeyProvider: suspend (String) -> String? = { null }
 
     @Volatile
     private var relayLoopJob: Job? = null
@@ -306,6 +265,9 @@ class LocalSignalingRepositoryImpl @Inject constructor(
 
     @Volatile
     private var activeRelayReady: Boolean = false
+
+    @Volatile
+    private var activeBrokerEndpoint: String = PUBLIC_MQTT_WSS_BROKERS.first()
 
     @Volatile
     private var serverRunning: Boolean = false
@@ -341,11 +303,40 @@ class LocalSignalingRepositoryImpl @Inject constructor(
         }
     }
 
-    override fun configureRelay(selfUuid: String, internetRelayEnabled: Boolean) {
-        val changed = this.selfUuid != selfUuid || this.internetRelayEnabled != internetRelayEnabled
+    override fun isConnected(): Boolean = _isHybridServerConnected.value
+
+    override fun activeEndpointLabel(): String = when (signalingProvider) {
+        SignalingProviderType.LAN_ONLY -> "Local LAN WebSocket (:8443)"
+        SignalingProviderType.CUSTOM_WSS -> customWssUrl.ifBlank { "Custom WSS (unconfigured)" }
+        SignalingProviderType.PUBLIC_MQTT_WSS,
+        SignalingProviderType.AUTO_HYBRID -> activeBrokerEndpoint
+    }
+
+    override fun configureRelay(
+        selfUuid: String,
+        internetRelayEnabled: Boolean,
+        localCallingEnabled: Boolean,
+        signalingProvider: SignalingProviderType,
+        customWssUrl: String,
+        selfPrivateKeyB64: String,
+        peerPublicKeyProvider: suspend (String) -> String?
+    ) {
+        val changed = this.selfUuid != selfUuid ||
+            this.internetRelayEnabled != internetRelayEnabled ||
+            this.signalingProvider != signalingProvider ||
+            this.customWssUrl != customWssUrl ||
+            this.selfPrivateKeyB64 != selfPrivateKeyB64
+
         this.selfUuid = selfUuid
         this.internetRelayEnabled = internetRelayEnabled
-        if (!internetRelayEnabled) {
+        this.localCallingEnabled = localCallingEnabled
+        this.signalingProvider = signalingProvider
+        this.customWssUrl = customWssUrl.trim()
+        this.selfPrivateKeyB64 = selfPrivateKeyB64
+        this.peerPublicKeyProvider = peerPublicKeyProvider
+
+        val shouldRunRemote = internetRelayEnabled && signalingProvider != SignalingProviderType.LAN_ONLY
+        if (!shouldRunRemote) {
             stopRelayLoop()
         } else if (serverRunning && changed) {
             stopRelayLoop()
@@ -375,6 +366,9 @@ class LocalSignalingRepositoryImpl @Inject constructor(
                                 runCatching {
                                     json.decodeFromString<SignalingEnvelope>(raw)
                                 }.getOrNull()?.let { parsed ->
+                                    if (!replayGuard.validateAndRecord(parsed.msgId, parsed.timestampMs)) {
+                                        return@let
+                                    }
                                     val normalized = if (
                                         SignalCryptoHelper.isPrivateOrUnroutableIp(parsed.senderIp) &&
                                         !SignalCryptoHelper.isPrivateOrUnroutableIp(remoteHost)
@@ -420,10 +414,17 @@ class LocalSignalingRepositoryImpl @Inject constructor(
         val payload = json.encodeToString(envelope)
         val cleanIp = targetIp.trim()
         val isPrivateTarget = SignalCryptoHelper.isPrivateOrUnroutableIp(cleanIp)
-        val canDirectReachPrivate = !isPrivateTarget || hasLocalLanTransport()
+        val canDirectReachPrivate = !isPrivateTarget || (localCallingEnabled && hasLocalLanTransport())
 
-        // Priority 1: Direct LAN or direct Public-IP WebSocket signaling
-        if (cleanIp.isNotBlank() && cleanIp != "0.0.0.0" && canDirectReachPrivate) {
+        // Tier 1: Direct LAN WebSocket (or direct public IP if non-private)
+        val allowDirect = when (signalingProvider) {
+            SignalingProviderType.PUBLIC_MQTT_WSS -> false
+            SignalingProviderType.LAN_ONLY -> localCallingEnabled && isPrivateTarget
+            SignalingProviderType.CUSTOM_WSS -> localCallingEnabled && isPrivateTarget
+            SignalingProviderType.AUTO_HYBRID -> localCallingEnabled || !isPrivateTarget
+        }
+
+        if (allowDirect && cleanIp.isNotBlank() && cleanIp != "0.0.0.0" && canDirectReachPrivate) {
             val timeoutMs = if (isPrivateTarget) 2_200L else 4_200L
             val directSuccess = sendOverWebSocket(
                 url = "ws://$cleanIp:$targetPort/signal",
@@ -440,47 +441,98 @@ class LocalSignalingRepositoryImpl @Inject constructor(
             }
         }
 
-        // Priority 2: Optional user-hosted WebSocket relay if explicitly configured in BuildConfig
-        if (
-            hasInternetConnectivity() &&
-            !BuildConfig.REMOTE_SIGNALING_URL.contains(".example") &&
-            BuildConfig.REMOTE_SIGNALING_URL.startsWith("wss://")
+        if (signalingProvider == SignalingProviderType.LAN_ONLY || !internetRelayEnabled) {
+            return false
+        }
+
+        // Tier 2 / Tier 3: Remote pluggable encrypted transport
+        val peerPubKey = runCatching { peerPublicKeyProvider(envelope.targetUuid) }.getOrNull()
+        return publishSignal(
+            targetUuid = envelope.targetUuid,
+            targetPubKey = peerPubKey,
+            envelope = envelope,
+            envelopeJson = payload,
+            customEndpointUrl = customWssUrl
+        )
+    }
+
+    override suspend fun publishSignal(
+        targetUuid: String,
+        targetPubKey: String?,
+        envelope: SignalingEnvelope,
+        envelopeJson: String,
+        customEndpointUrl: String
+    ): Boolean {
+        if (!hasInternetConnectivity()) return false
+
+        // Custom WSS relay when selected or configured
+        val effectiveCustom = customEndpointUrl.ifBlank {
+            if (!BuildConfig.REMOTE_SIGNALING_URL.contains(".example")) BuildConfig.REMOTE_SIGNALING_URL else ""
+        }
+        if ((signalingProvider == SignalingProviderType.CUSTOM_WSS || effectiveCustom.isNotBlank()) &&
+            effectiveCustom.startsWith("wss://", ignoreCase = true)
         ) {
-            val remoteSuccess = sendOverWebSocket(BuildConfig.REMOTE_SIGNALING_URL, payload, 4_000L)
-            _isHybridServerConnected.value = remoteSuccess
-            if (remoteSuccess) {
+            val customOk = sendOverWebSocket(effectiveCustom, envelopeJson, 4_000L)
+            if (customOk) {
+                _isHybridServerConnected.value = true
                 _activeConnectionRoute.value = ConnectionRoute.INTERNET_RELAY
                 return true
             }
+            if (signalingProvider == SignalingProviderType.CUSTOM_WSS) {
+                return false
+            }
         }
 
-        // Priority 3: Built-in zero-VPS AES-256-GCM encrypted public internet relay (MQTT over WSS)
-        if (
-            internetRelayEnabled &&
-            hasInternetConnectivity() &&
-            SignalCryptoHelper.isRealDeviceUuid(envelope.targetUuid)
-        ) {
-            val relaySuccess = publishOverMqttRelay(envelope.targetUuid, payload)
+        if (SignalCryptoHelper.isRealDeviceUuid(targetUuid)) {
+            val relaySuccess = publishOverMqttRelay(targetUuid, targetPubKey, envelopeJson)
             if (relaySuccess) {
                 _isHybridServerConnected.value = true
                 _activeConnectionRoute.value = ConnectionRoute.INTERNET_RELAY
                 return true
             }
         }
-
         return false
     }
 
-    private fun ensureRelayRunningIfNeeded() {
-        if (!serverRunning || !internetRelayEnabled || !SignalCryptoHelper.isRealDeviceUuid(selfUuid)) {
-            return
+    override suspend fun testRelayConnectivity(): Pair<Boolean, String> {
+        if (signalingProvider == SignalingProviderType.LAN_ONLY || !internetRelayEnabled) {
+            val lan = hasLocalLanTransport()
+            return lan to if (lan) "LAN Direct Mode Active" else "No Wi-Fi/Ethernet LAN interface active"
         }
+        if (!hasInternetConnectivity()) {
+            return false to "No internet connectivity"
+        }
+        if (signalingProvider == SignalingProviderType.CUSTOM_WSS) {
+            val valid = customWssUrl.startsWith("wss://", ignoreCase = true)
+            if (!valid) return false to "Invalid custom WSS URL (must start with wss://)"
+            val ok = sendOverWebSocket(customWssUrl, "{\"type\":\"PING\"}", 3_500L)
+            return ok to if (ok) "Custom WSS reachable" else "Custom WSS unreachable"
+        }
+        if (_isHybridServerConnected.value && activeRelayReady) {
+            return true to "Connected: $activeBrokerEndpoint"
+        }
+        for (broker in PUBLIC_MQTT_WSS_BROKERS) {
+            val pingOk = probeMqttBroker(broker)
+            if (pingOk) {
+                activeBrokerEndpoint = broker
+                return true to "Reachable: $broker"
+            }
+        }
+        return false to "Public MQTT WSS relays unreachable"
+    }
+
+    private fun ensureRelayRunningIfNeeded() {
+        val shouldRun = serverRunning &&
+            internetRelayEnabled &&
+            signalingProvider != SignalingProviderType.LAN_ONLY &&
+            SignalCryptoHelper.isRealDeviceUuid(selfUuid)
+        if (!shouldRun) return
         if (relayLoopJob?.isActive == true) return
 
         relayLoopJob = scope.launch {
             var brokerIndex = 0
             var backoffMs = 2_000L
-            while (isActive && serverRunning && internetRelayEnabled) {
+            while (isActive && serverRunning && internetRelayEnabled && signalingProvider != SignalingProviderType.LAN_ONLY) {
                 if (!hasInternetConnectivity()) {
                     _isHybridServerConnected.value = false
                     delay(3_000L)
@@ -488,6 +540,7 @@ class LocalSignalingRepositoryImpl @Inject constructor(
                 }
 
                 val brokerUrl = PUBLIC_MQTT_WSS_BROKERS[brokerIndex % PUBLIC_MQTT_WSS_BROKERS.size]
+                activeBrokerEndpoint = brokerUrl
                 val connectedCleanly = runMqttSubscriberSession(brokerUrl)
                 _isHybridServerConnected.value = false
                 activeRelayReady = false
@@ -561,13 +614,21 @@ class LocalSignalingRepositoryImpl @Inject constructor(
                         }
                         MqttWsCodec.TYPE_PUBLISH -> {
                             val encryptedText = String(pkt.payload, Charsets.UTF_8)
-                            val decrypted = SignalCryptoHelper.decryptForSelf(currentUuid, encryptedText)
+                            val decrypted = SignalCryptoHelper.decryptEnvelope(
+                                selfUuid = currentUuid,
+                                selfPrivateKeyB64 = selfPrivateKeyB64,
+                                payload = encryptedText
+                            )
                             if (decrypted != null) {
                                 runCatching {
                                     json.decodeFromString<SignalingEnvelope>(decrypted)
                                 }.getOrNull()?.let { env ->
-                                    _activeConnectionRoute.value = ConnectionRoute.INTERNET_RELAY
-                                    scope.launch { _incomingSignals.emit(env) }
+                                    if (env.targetUuid == currentUuid &&
+                                        replayGuard.validateAndRecord(env.msgId, env.timestampMs)
+                                    ) {
+                                        _activeConnectionRoute.value = ConnectionRoute.INTERNET_RELAY
+                                        scope.launch { _incomingSignals.emit(env) }
+                                    }
                                 }
                             }
                         }
@@ -590,12 +651,15 @@ class LocalSignalingRepositoryImpl @Inject constructor(
         return result
     }
 
-    private suspend fun publishOverMqttRelay(targetUuid: String, rawJson: String): Boolean {
+    private suspend fun publishOverMqttRelay(
+        targetUuid: String,
+        targetPubKey: String?,
+        rawJson: String
+    ): Boolean {
         val topic = SignalCryptoHelper.deriveTopic(targetUuid)
-        val encrypted = SignalCryptoHelper.encryptForPeer(targetUuid, rawJson)
+        val encrypted = SignalCryptoHelper.encryptEnvelope(targetUuid, targetPubKey, rawJson)
         val publishFrame = MqttWsCodec.buildPublishPacket(topic, encrypted.toByteArray(Charsets.UTF_8))
 
-        // Fast path: reuse persistent connected WSS socket if healthy
         val existing = activeRelaySocket
         if (existing != null && activeRelayReady) {
             if (runCatching { existing.send(publishFrame.toByteString()) }.getOrDefault(false)) {
@@ -603,12 +667,53 @@ class LocalSignalingRepositoryImpl @Inject constructor(
             }
         }
 
-        // Fallback path: short-lived publish session across brokers
         for (brokerUrl in PUBLIC_MQTT_WSS_BROKERS) {
             val sent = publishViaOneShotMqtt(brokerUrl, publishFrame)
             if (sent) return true
         }
         return false
+    }
+
+    private suspend fun probeMqttBroker(brokerUrl: String): Boolean {
+        val done = CompletableDeferred<Boolean>()
+        val frameBuffer = ByteArrayOutputStream()
+        val clientId = "adwt_${System.nanoTime().toString(16).take(14)}"
+        val request = Request.Builder()
+            .url(brokerUrl)
+            .header("Sec-WebSocket-Protocol", "mqtt")
+            .build()
+
+        val ws = mqttOkHttp.newWebSocket(request, object : WebSocketListener() {
+            override fun onOpen(webSocket: WebSocket, response: Response) {
+                webSocket.send(MqttWsCodec.buildConnectPacket(clientId, 15).toByteString())
+            }
+
+            override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
+                val packets = synchronized(frameBuffer) {
+                    frameBuffer.write(bytes.toByteArray())
+                    MqttWsCodec.decodeFrames(frameBuffer)
+                }
+                for (pkt in packets) {
+                    if (pkt.packetType == MqttWsCodec.TYPE_CONNACK) {
+                        webSocket.close(1000, "Probe OK")
+                        done.complete(pkt.connAckCode == 0)
+                        break
+                    }
+                }
+            }
+
+            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                done.complete(false)
+            }
+
+            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                if (!done.isCompleted) done.complete(false)
+            }
+        })
+
+        val ok = withTimeoutOrNull(3_500L) { done.await() } ?: false
+        if (!ok) runCatching { ws.cancel() }
+        return ok
     }
 
     private suspend fun publishViaOneShotMqtt(brokerUrl: String, publishFrame: ByteArray): Boolean {
@@ -684,10 +789,10 @@ class LocalSignalingRepositoryImpl @Inject constructor(
         val caps = explicitCaps ?: connectivityManager.getNetworkCapabilities(connectivityManager.activeNetwork)
         _activeConnectionRoute.value = when {
             caps == null -> ConnectionRoute.OFFLINE
-            caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
-                caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> ConnectionRoute.LAN_LOCAL
-            caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) &&
-                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) -> ConnectionRoute.INTERNET_RELAY
+            localCallingEnabled && (
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+                    caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
+                ) -> ConnectionRoute.LAN_LOCAL
             caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) -> ConnectionRoute.INTERNET_RELAY
             else -> ConnectionRoute.OFFLINE
         }

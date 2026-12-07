@@ -108,16 +108,22 @@ fun VideoCallScreen(
         }
     }
 
-    val statusLabel = when (session.lifecycleState) {
-        CallLifecycleState.OUTGOING_RINGING,
-        CallLifecycleState.INCOMING_RINGING -> stringResource(R.string.call_status_ringing)
-        CallLifecycleState.CONNECTING -> stringResource(R.string.call_status_connecting)
-        CallLifecycleState.CONNECTED -> {
+    val statusLabel = when {
+        stats.connectionState == com.adwan.connect.domain.model.CallConnectionState.RECONNECTING ->
+            stringResource(R.string.call_status_reconnecting)
+        stats.connectionState == com.adwan.connect.domain.model.CallConnectionState.CONNECTION_FAILED ->
+            stringResource(R.string.call_status_failed)
+        session.lifecycleState == CallLifecycleState.OUTGOING_RINGING ||
+            session.lifecycleState == CallLifecycleState.INCOMING_RINGING ->
+            stringResource(R.string.call_status_ringing)
+        session.lifecycleState == CallLifecycleState.CONNECTING ->
+            stringResource(R.string.call_status_connecting)
+        session.lifecycleState == CallLifecycleState.CONNECTED -> {
             val mins = elapsedSec / 60L
             val secs = elapsedSec % 60L
             String.format(Locale.US, "%02d:%02d", mins, secs)
         }
-        CallLifecycleState.IDLE -> ""
+        else -> ""
     }
 
     Box(
@@ -211,15 +217,16 @@ fun VideoCallScreen(
                         color = Color(0xFF06D6A0)
                     )
                 }
-                val routeTextRes = when (stats.connectionRoute) {
-                    ConnectionRoute.LAN_LOCAL -> R.string.route_lan_label
-                    ConnectionRoute.INTERNET_RELAY -> R.string.route_internet_label
-                    ConnectionRoute.OFFLINE -> R.string.route_offline_label
+                val routeTextRes = when {
+                    stats.isTurnRelayed -> R.string.route_turn_relay_label
+                    stats.connectionRoute == ConnectionRoute.LAN_LOCAL -> R.string.route_lan_label
+                    stats.connectionRoute == ConnectionRoute.INTERNET_RELAY -> R.string.route_internet_label
+                    else -> R.string.route_offline_label
                 }
                 Text(
                     text = stringResource(routeTextRes),
                     style = MaterialTheme.typography.labelSmall,
-                    color = Color(0xFF93C5FD)
+                    color = if (stats.isTurnRelayed) Color(0xFFFBBF24) else Color(0xFF93C5FD)
                 )
             }
 

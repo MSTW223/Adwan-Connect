@@ -10,17 +10,24 @@ import android.os.Build
 import android.os.PowerManager
 import android.provider.OpenableColumns
 import com.adwan.connect.core.audio.AdwanAudioManager
+import com.adwan.connect.core.network.CallConnectionManager
+import com.adwan.connect.core.network.SignalCryptoHelper
 import com.adwan.connect.domain.model.AudioOutputRoute
+import com.adwan.connect.domain.model.CallConnectionState
 import com.adwan.connect.domain.model.CallQualityStats
 import com.adwan.connect.domain.model.ChatMessage
 import com.adwan.connect.domain.model.ConnectionRoute
 import com.adwan.connect.domain.model.FileTransferProgress
 import com.adwan.connect.domain.model.MessageType
+import com.adwan.connect.domain.model.NetworkDiagnosticsSnapshot
+import com.adwan.connect.domain.model.NetworkProbeStatus
 import com.adwan.connect.domain.model.SignalingEnvelope
 import com.adwan.connect.domain.model.SignalingType
 import com.adwan.connect.domain.model.ThermalGuardLevel
+import com.adwan.connect.domain.model.TurnServerStatus
 import com.adwan.connect.domain.model.VideoResolutionPreset
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -34,9 +41,14 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.json.JSONArray
+import org.json.JSONObject
 import org.webrtc.AudioSource
 import org.webrtc.AudioTrack
 import org.webrtc.Camera2Enumerator
@@ -61,10 +73,6 @@ import org.webrtc.VideoCapturer
 import org.webrtc.VideoSource
 import org.webrtc.VideoTrack
 import org.webrtc.audio.JavaAudioDeviceModule
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import org.json.JSONArray
-import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
 import java.nio.ByteBuffer
@@ -110,12 +118,6 @@ data class IceServerSpec(
 
 internal object IceServerHelper {
     const val DEFAULT_STUN_URL = "stun:stun.l.google.com:19302"
-    private val FALLBACK_STUNS = listOf(
-        "stun:stun1.l.google.com:19302",
-        "stun:stun2.l.google.com:19302",
-        "stun:stun.cloudflare.com:3478",
-        "stun:stun.relay.metered.ca:80"
-    )
 
     fun isCredentialsEndpointUrl(url: String): Boolean {
         val clean = url.trim().lowercase()
@@ -170,10 +172,11 @@ internal object IceServerHelper {
     ): List<IceServerSpec> {
         val list = mutableListOf<IceServerSpec>()
         if (stunEnabled) {
-            val primary = stunUrl.trim().ifBlank { DEFAULT_STUN_URL }
-            list.add(IceServerSpec(primary))
-            FALLBACK_STUNS.forEach { fallback ->
-                if (!fallback.equals(primary, ignoreCase = true)) {
+            val userConfiguredStuns = TurnConfigValidator.parseStunServerList(stunUrl)
+                .ifEmpty { listOf(DEFAULT_STUN_URL) }
+            userConfiguredStuns.forEach { list.add(IceServerSpec(it)) }
+            TurnConfigValidator.VERIFIED_STUN_SERVERS.forEach { fallback ->
+                if (userConfiguredStuns.none { it.equals(fallback, ignoreCase = true) }) {
                     list.add(IceServerSpec(fallback))
                 }
             }
@@ -290,6 +293,12 @@ class AdwanWebRtcManager @Inject constructor(
     private val _callStats = MutableStateFlow(CallQualityStats())
     val callStats: StateFlow<CallQualityStats> = _callStats.asStateFlow()
 
+    private val _connectionState = MutableStateFlow(CallConnectionState.CONNECTING)
+    val connectionState: StateFlow<CallConnectionState> = _connectionState.asStateFlow()
+
+    private val _turnServerStatus = MutableStateFlow(TurnServerStatus())
+    val turnServerStatus: StateFlow<TurnServerStatus> = _turnServerStatus.asStateFlow()
+
     private val _incomingMessages = MutableSharedFlow<ChatMessage>(extraBufferCapacity = 32)
     val incomingMessages: SharedFlow<ChatMessage> = _incomingMessages.asSharedFlow()
 
@@ -309,14 +318,15 @@ class AdwanWebRtcManager @Inject constructor(
     private var activePreset: VideoResolutionPreset = VideoResolutionPreset.FHD_1080P
     private var thermalGuardEnabled: Boolean = true
     private var activeRoute: ConnectionRoute = ConnectionRoute.LAN_LOCAL
+    private var activeTurnRelayed: Boolean = false
+    private var activeCandidateLabel: String = ""
     private var prevBytesSent: Long = 0L
     private var prevTimestampMs: Long = 0L
     private var activeCallId: String = ""
+    private var activeSessionGeneration: Long = 0L
+    private var selfPubKeyForSignals: String = ""
 
-    private val iceQueueLock = Any()
-    private val pendingRemoteIceCandidates = mutableListOf<IceCandidate>()
-    @Volatile
-    private var hasRemoteDescription: Boolean = false
+    private val iceCandidateQueue = IceCandidateQueue()
 
     @Volatile
     private var cachedDynamicTurnUrl: String = ""
@@ -325,8 +335,8 @@ class AdwanWebRtcManager @Inject constructor(
 
     private val turnApiClient by lazy {
         OkHttpClient.Builder()
-            .connectTimeout(4, TimeUnit.SECONDS)
-            .readTimeout(4, TimeUnit.SECONDS)
+            .connectTimeout(5, TimeUnit.SECONDS)
+            .readTimeout(5, TimeUnit.SECONDS)
             .build()
     }
 
@@ -361,8 +371,7 @@ class AdwanWebRtcManager @Inject constructor(
             .setContentType(AndroidAudioAttributes.CONTENT_TYPE_SPEECH)
             .build()
 
-        // Let JavaAudioDeviceModule use native OS HAL sample rate (avoids 48k/16k resampler static)
-        // and avoid stacking OEM hardware AEC/NS on top of WebRTC's software AEC/NS.
+        // Use native OS HAL sample rate + single WebRTC software AEC/NS for crisp audio without static
         val adm = JavaAudioDeviceModule.builder(context)
             .setAudioSource(MediaRecorder.AudioSource.VOICE_COMMUNICATION)
             .setAudioAttributes(voiceAttrs)
@@ -387,13 +396,14 @@ class AdwanWebRtcManager @Inject constructor(
         selfIp: String,
         selfPort: Int,
         selfFingerprint: String,
+        selfPubKey: String = "",
         targetPeerUuid: String,
         preset: VideoResolutionPreset,
         enableThermalGuard: Boolean,
         isVideoCall: Boolean,
         isCaller: Boolean,
         stunEnabled: Boolean = true,
-        stunUrl: String = IceServerHelper.DEFAULT_STUN_URL,
+        stunUrl: String = TurnConfigValidator.DEFAULT_STUN_LIST_TEXT,
         turnEnabled: Boolean = false,
         turnUrl: String = "",
         turnUsername: String = "",
@@ -401,26 +411,29 @@ class AdwanWebRtcManager @Inject constructor(
         initialRoute: ConnectionRoute = ConnectionRoute.LAN_LOCAL,
         onSignalGenerated: (SignalingEnvelope) -> Unit
     ) {
-        // Prevent duplicate audio/PeerConnection sessions if a previous call hadn't fully torn down
         if (peerConnection != null) {
             endSession()
         }
 
-        // Engage MODE_IN_COMMUNICATION & Voice AudioFocus BEFORE initializing AudioDeviceModule
         audioManager.startCallAudioSession(preferSpeakerInitially = isVideoCall)
         initializeFactoryIfNeeded()
+
         activeCallId = callId
+        selfPubKeyForSignals = selfPubKey
+        activeSessionGeneration = iceCandidateQueue.beginSession(callId)
         activePreset = preset
         thermalGuardEnabled = enableThermalGuard
         activeRoute = initialRoute
+        activeTurnRelayed = false
+        activeCandidateLabel = ""
         _connectedOnce.value = false
-        synchronized(iceQueueLock) {
-            hasRemoteDescription = false
-            pendingRemoteIceCandidates.clear()
-        }
+        _connectionState.value = CallConnectionState.CONNECTING
         _callStats.value = _callStats.value.copy(
             connectionRoute = initialRoute,
-            audioOutputRoute = audioManager.selectedRoute.value
+            audioOutputRoute = audioManager.selectedRoute.value,
+            isTurnRelayed = false,
+            candidateTypeLabel = "",
+            connectionState = CallConnectionState.CONNECTING
         )
 
         val iceServers = buildIceServers(
@@ -457,7 +470,8 @@ class AdwanWebRtcManager @Inject constructor(
                             iceCandidateSdp = candidate.sdp,
                             iceSdpMid = candidate.sdpMid,
                             iceSdpMLineIndex = candidate.sdpMLineIndex,
-                            isVideoCall = isVideoCall
+                            isVideoCall = isVideoCall,
+                            senderPubKey = selfPubKeyForSignals
                         )
                     )
                 }
@@ -475,6 +489,14 @@ class AdwanWebRtcManager @Inject constructor(
                 }
 
                 override fun onIceConnectionChange(state: PeerConnection.IceConnectionState?) {
+                    val stateName = state?.name ?: "NEW"
+                    val mapped = CallConnectionManager.mapIceConnectionState(
+                        iceStateName = stateName,
+                        isTurnRelayed = activeTurnRelayed,
+                        hadConnectedOnce = _connectedOnce.value
+                    )
+                    _connectionState.value = mapped
+                    _callStats.value = _callStats.value.copy(connectionState = mapped)
                     if (state == PeerConnection.IceConnectionState.CONNECTED ||
                         state == PeerConnection.IceConnectionState.COMPLETED
                     ) {
@@ -525,27 +547,203 @@ class AdwanWebRtcManager @Inject constructor(
     }
 
     fun refreshDynamicTurnCredentialsAsync(turnUrl: String) {
+        scope.launch {
+            fetchAndVerifyMeteredTurn(turnUrl)
+        }
+    }
+
+    suspend fun fetchAndVerifyMeteredTurn(turnUrl: String): TurnServerStatus {
         val clean = turnUrl.trim()
-        if (!IceServerHelper.isCredentialsEndpointUrl(clean)) {
+        val validation = TurnConfigValidator.validateMeteredApiUrl(clean)
+        if (!validation.isValid) {
             cachedDynamicTurnUrl = ""
             cachedDynamicTurnSpecs = emptyList()
-            return
+            val failStatus = TurnServerStatus(
+                isConfigured = clean.isNotEmpty(),
+                isValid = false,
+                isDynamicMetered = true,
+                summaryMessage = validation.errorReason ?: "Invalid Metered URL"
+            )
+            _turnServerStatus.value = failStatus
+            return failStatus
         }
-        scope.launch {
-            runCatching {
-                val req = Request.Builder().url(clean).get().build()
-                turnApiClient.newCall(req).execute().use { resp ->
-                    if (resp.isSuccessful) {
-                        val body = resp.body?.string().orEmpty()
-                        val parsed = IceServerHelper.parseIceServersJsonArray(body)
-                        if (parsed.isNotEmpty()) {
-                            cachedDynamicTurnUrl = clean
-                            cachedDynamicTurnSpecs = parsed
-                        }
+
+        val outcome = runCatching {
+            val req = Request.Builder().url(clean).get().build()
+            turnApiClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) {
+                    TurnServerStatus(
+                        isConfigured = true,
+                        isValid = false,
+                        isDynamicMetered = true,
+                        summaryMessage = "Metered API HTTP ${resp.code}"
+                    )
+                } else {
+                    val body = resp.body?.string().orEmpty()
+                    val parsed = TurnConfigValidator.parseAndSummarizeMeteredJson(body)
+                    if (parsed.specs.isNotEmpty()) {
+                        cachedDynamicTurnUrl = clean
+                        cachedDynamicTurnSpecs = parsed.specs
                     }
+                    parsed.status
                 }
             }
+        }.getOrElse { err ->
+            TurnServerStatus(
+                isConfigured = true,
+                isValid = false,
+                isDynamicMetered = true,
+                summaryMessage = SignalCryptoHelper.redactSecrets(err.message ?: "Metered fetch failed")
+            )
         }
+
+        _turnServerStatus.value = outcome
+        return outcome
+    }
+
+    suspend fun testNetworkConnectivity(
+        localIp: String,
+        stunEnabled: Boolean,
+        stunUrl: String,
+        turnEnabled: Boolean,
+        turnUrl: String,
+        turnUsername: String,
+        turnPassword: String,
+        signalingProviderLabel: String,
+        signalingProbe: suspend () -> Pair<Boolean, String>
+    ): NetworkDiagnosticsSnapshot {
+        initializeFactoryIfNeeded()
+        val (sigOk, sigMsg) = runCatching { signalingProbe() }.getOrDefault(false to "Signaling probe error")
+
+        var resolvedTurnStatus = TurnServerStatus(isConfigured = turnEnabled)
+        if (turnEnabled && turnUrl.isNotBlank()) {
+            resolvedTurnStatus = if (IceServerHelper.isCredentialsEndpointUrl(turnUrl)) {
+                fetchAndVerifyMeteredTurn(turnUrl)
+            } else {
+                val manualValidation = TurnConfigValidator.validateManualTurnInput(turnUrl, turnUsername, turnPassword)
+                val specs = if (manualValidation.isValid) {
+                    IceServerHelper.buildIceServerSpecs(false, "", true, turnUrl, turnUsername, turnPassword)
+                } else emptyList()
+                val protos = TurnConfigValidator.extractProtocols(specs)
+                TurnServerStatus(
+                    isConfigured = true,
+                    isValid = manualValidation.isValid,
+                    isDynamicMetered = false,
+                    serverCount = specs.size,
+                    supportedProtocols = protos,
+                    summaryMessage = manualValidation.errorReason
+                        ?: "Manual TURN configured (${specs.size} entries: ${protos.joinToString("/")})",
+                    lastFetchedEpochMs = System.currentTimeMillis()
+                )
+            }
+        }
+
+        val specs = IceServerHelper.buildIceServerSpecs(
+            stunEnabled = stunEnabled,
+            stunUrl = stunUrl,
+            turnEnabled = turnEnabled && resolvedTurnStatus.isValid,
+            turnUrl = turnUrl,
+            turnUsername = turnUsername,
+            turnPassword = turnPassword,
+            resolvedDynamicTurnSpecs = cachedDynamicTurnSpecs
+        )
+        val stunCount = specs.count { it.url.startsWith("stun:", ignoreCase = true) }
+
+        val iceServers = specs.map { spec ->
+            PeerConnection.IceServer.builder(spec.url).apply {
+                if (spec.username.isNotBlank()) setUsername(spec.username)
+                if (spec.password.isNotBlank()) setPassword(spec.password)
+            }.createIceServer()
+        }
+
+        val probeDone = CompletableDeferred<Pair<Boolean, Boolean>>()
+        var foundSrflx = false
+        var foundRelay = false
+        var testPc: PeerConnection? = null
+
+        if (iceServers.isNotEmpty()) {
+            val cfg = PeerConnection.RTCConfiguration(iceServers).apply {
+                sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
+                iceTransportsType = PeerConnection.IceTransportsType.ALL
+            }
+            testPc = peerConnectionFactory?.createPeerConnection(
+                cfg,
+                object : PeerConnection.Observer {
+                    override fun onIceCandidate(candidate: IceCandidate) {
+                        val sdp = candidate.sdp.lowercase()
+                        if (" typ srflx " in sdp) foundSrflx = true
+                        if (" typ relay " in sdp) foundRelay = true
+                        if (foundSrflx && (!turnEnabled || !resolvedTurnStatus.isValid || foundRelay)) {
+                            probeDone.complete(foundSrflx to foundRelay)
+                        }
+                    }
+
+                    override fun onIceGatheringChange(state: PeerConnection.IceGatheringState?) {
+                        if (state == PeerConnection.IceGatheringState.COMPLETE) {
+                            probeDone.complete(foundSrflx to foundRelay)
+                        }
+                    }
+
+                    override fun onSignalingChange(state: PeerConnection.SignalingState?) = Unit
+                    override fun onIceConnectionChange(state: PeerConnection.IceConnectionState?) = Unit
+                    override fun onIceConnectionReceivingChange(receiving: Boolean) = Unit
+                    override fun onIceCandidatesRemoved(candidates: Array<out IceCandidate>?) = Unit
+                    override fun onAddStream(stream: MediaStream?) = Unit
+                    override fun onRemoveStream(stream: MediaStream?) = Unit
+                    override fun onDataChannel(dc: DataChannel?) = Unit
+                    override fun onRenegotiationNeeded() = Unit
+                }
+            )
+
+            testPc?.let { pc ->
+                pc.createDataChannel("probe", DataChannel.Init())
+                pc.createOffer(object : SdpObserver {
+                    override fun onCreateSuccess(desc: SessionDescription) {
+                        pc.setLocalDescription(SimpleSdpObserver(), desc)
+                    }
+                    override fun onSetSuccess() = Unit
+                    override fun onCreateFailure(error: String?) {
+                        probeDone.complete(false to false)
+                    }
+                    override fun onSetFailure(error: String?) = Unit
+                }, MediaConstraints())
+            }
+        } else {
+            probeDone.complete(false to false)
+        }
+
+        val (stunOk, turnOk) = withTimeoutOrNull(4_500L) { probeDone.await() } ?: (foundSrflx to foundRelay)
+        runCatching { testPc?.close() }
+        runCatching { testPc?.dispose() }
+
+        val lanAvailable = !SignalCryptoHelper.isPrivateOrUnroutableIp(localIp) || localIp.startsWith("192.168.") || localIp.startsWith("10.") || localIp.startsWith("172.")
+        val overallStatus = when {
+            sigOk && (!stunEnabled || stunOk) && (!turnEnabled || turnOk) -> NetworkProbeStatus.PASSED
+            lanAvailable || sigOk || stunOk -> NetworkProbeStatus.PARTIAL
+            else -> NetworkProbeStatus.FAILED
+        }
+
+        val summary = buildString {
+            append("Signaling: ").append(sigMsg)
+            append(" | STUN: ").append(if (stunOk) "OK" else if (stunEnabled) "Unreachable" else "Disabled")
+            if (turnEnabled) {
+                append(" | TURN: ").append(if (turnOk) "Relay OK" else resolvedTurnStatus.summaryMessage.ifBlank { "No relay candidate" })
+            }
+        }
+
+        return NetworkDiagnosticsSnapshot(
+            status = overallStatus,
+            localLanAvailable = localIp != "0.0.0.0",
+            localIp = localIp,
+            signalingConnected = sigOk,
+            signalingProviderLabel = signalingProviderLabel,
+            stunReachable = stunOk,
+            stunServersConfigured = stunCount,
+            turnReachable = turnOk,
+            turnStatus = resolvedTurnStatus,
+            summaryMessage = SignalCryptoHelper.redactSecrets(summary),
+            testedAtEpochMs = System.currentTimeMillis()
+        )
     }
 
     private fun buildIceServers(
@@ -626,6 +824,10 @@ class AdwanWebRtcManager @Inject constructor(
         onSignalGenerated: (SignalingEnvelope) -> Unit
     ) {
         val pc = peerConnection ?: return
+        activeSessionGeneration = iceCandidateQueue.beginRestart(activeCallId)
+        _connectionState.value = CallConnectionState.RECONNECTING
+        _callStats.value = _callStats.value.copy(connectionState = CallConnectionState.RECONNECTING)
+
         val constraints = MediaConstraints().apply {
             mandatory.add(MediaConstraints.KeyValuePair("IceRestart", "true"))
             mandatory.add(MediaConstraints.KeyValuePair("OfferToReceiveAudio", "true"))
@@ -648,7 +850,8 @@ class AdwanWebRtcManager @Inject constructor(
                         targetUuid = targetPeerUuid,
                         sdp = finalDesc.description,
                         sdpType = finalDesc.type.canonicalForm(),
-                        isVideoCall = isVideoCall
+                        isVideoCall = isVideoCall,
+                        senderPubKey = selfPubKeyForSignals
                     )
                 )
             }
@@ -803,7 +1006,8 @@ class AdwanWebRtcManager @Inject constructor(
                         targetUuid = targetPeerUuid,
                         sdp = finalDesc.description,
                         sdpType = finalDesc.type.canonicalForm(),
-                        isVideoCall = isVideoCall
+                        isVideoCall = isVideoCall,
+                        senderPubKey = selfPubKeyForSignals
                     )
                 )
             }
@@ -814,14 +1018,13 @@ class AdwanWebRtcManager @Inject constructor(
         }, constraints)
     }
 
-    private fun flushPendingRemoteIceCandidates() {
-        val queued = synchronized(iceQueueLock) {
-            hasRemoteDescription = true
-            if (pendingRemoteIceCandidates.isEmpty()) emptyList()
-            else pendingRemoteIceCandidates.toList().also { pendingRemoteIceCandidates.clear() }
-        }
+    private fun flushQueuedIceCandidates() {
         val pc = peerConnection ?: return
-        queued.forEach { pc.addIceCandidate(it) }
+        val gen = activeSessionGeneration
+        val callId = activeCallId
+        iceCandidateQueue.flushOnRemoteDescriptionSet(callId, gen) { q ->
+            pc.addIceCandidate(IceCandidate(q.sdpMid, q.sdpMLineIndex, q.sdp))
+        }
     }
 
     fun handleRemoteSignal(
@@ -839,7 +1042,7 @@ class AdwanWebRtcManager @Inject constructor(
                 val desc = SessionDescription(SessionDescription.Type.OFFER, optimizeMediaSdp(rawSdp))
                 peerConnection?.setRemoteDescription(object : SdpObserver {
                     override fun onSetSuccess() {
-                        flushPendingRemoteIceCandidates()
+                        flushQueuedIceCandidates()
                         val constraints = MediaConstraints().apply {
                             mandatory.add(MediaConstraints.KeyValuePair("OfferToReceiveAudio", "true"))
                             mandatory.add(MediaConstraints.KeyValuePair("OfferToReceiveVideo", envelope.isVideoCall.toString()))
@@ -860,7 +1063,8 @@ class AdwanWebRtcManager @Inject constructor(
                                         targetUuid = envelope.senderUuid,
                                         sdp = finalAnswer.description,
                                         sdpType = finalAnswer.type.canonicalForm(),
-                                        isVideoCall = envelope.isVideoCall
+                                        isVideoCall = envelope.isVideoCall,
+                                        senderPubKey = selfPubKeyForSignals
                                     )
                                 )
                             }
@@ -880,7 +1084,7 @@ class AdwanWebRtcManager @Inject constructor(
                 val desc = SessionDescription(SessionDescription.Type.ANSWER, optimizeMediaSdp(rawSdp))
                 peerConnection?.setRemoteDescription(object : SdpObserver {
                     override fun onSetSuccess() {
-                        flushPendingRemoteIceCandidates()
+                        flushQueuedIceCandidates()
                     }
                     override fun onCreateSuccess(p0: SessionDescription?) = Unit
                     override fun onCreateFailure(p0: String?) = Unit
@@ -892,17 +1096,15 @@ class AdwanWebRtcManager @Inject constructor(
                 val sdp = envelope.iceCandidateSdp ?: return
                 val mid = envelope.iceSdpMid ?: return
                 val idx = envelope.iceSdpMLineIndex ?: return
-                val candidate = IceCandidate(mid, idx, sdp)
-                val ready = synchronized(iceQueueLock) {
-                    if (hasRemoteDescription && peerConnection != null) {
-                        true
-                    } else {
-                        pendingRemoteIceCandidates.add(candidate)
-                        false
-                    }
-                }
-                if (ready) {
-                    peerConnection?.addIceCandidate(candidate)
+                val pc = peerConnection ?: return
+                val gen = activeSessionGeneration
+                val cid = envelope.callId.ifBlank { activeCallId }
+                iceCandidateQueue.enqueueOrApply(
+                    callId = cid,
+                    generation = gen,
+                    candidate = QueuedIceCandidate(mid, idx, sdp)
+                ) { q ->
+                    pc.addIceCandidate(IceCandidate(q.sdpMid, q.sdpMLineIndex, q.sdp))
                 }
             }
 
@@ -910,10 +1112,6 @@ class AdwanWebRtcManager @Inject constructor(
         }
     }
 
-    /**
-     * Tunes both Opus audio parameters (48kHz fullband bitrate + in-band FEC for cellular loss resilience)
-     * and hardware video codecs (H.264 / VP9).
-     */
     private fun optimizeMediaSdp(sdp: String): String {
         val withOpus = OpusSdpHelper.tuneOpusAudioFmtp(sdp)
         val lines = withOpus.split("\r\n").toMutableList()
@@ -1176,6 +1374,23 @@ class AdwanWebRtcManager @Inject constructor(
                                 rttMs = (rttSec * 1000).toInt()
                                 packetsLost = (stat.members["packetsLost"] as? Number)?.toLong() ?: 0L
                             }
+                            "candidate-pair" -> {
+                                val nominated = stat.members["nominated"] as? Boolean ?: false
+                                val stateStr = stat.members["state"] as? String ?: ""
+                                if (nominated && stateStr == "succeeded") {
+                                    val localId = stat.members["localCandidateId"] as? String
+                                    val remoteId = stat.members["remoteCandidateId"] as? String
+                                    val localType = localId?.let { report.statsMap[it]?.members?.get("candidateType") as? String }
+                                    val remoteType = remoteId?.let { report.statsMap[it]?.members?.get("candidateType") as? String }
+                                    val classified = CallConnectionManager.classifyCandidateTypes(localType, remoteType)
+                                    activeRoute = classified.route
+                                    activeTurnRelayed = classified.isTurnRelayed
+                                    activeCandidateLabel = classified.label
+                                    if (classified.isTurnRelayed && _connectionState.value == CallConnectionState.CONNECTED) {
+                                        _connectionState.value = CallConnectionState.USING_TURN_RELAY
+                                    }
+                                }
+                            }
                         }
                     }
 
@@ -1202,7 +1417,10 @@ class AdwanWebRtcManager @Inject constructor(
                         activeCodec = "H.264 HW · Opus 48kHz",
                         isDtlsEncrypted = true,
                         connectionRoute = activeRoute,
-                        audioOutputRoute = audioManager.selectedRoute.value
+                        audioOutputRoute = audioManager.selectedRoute.value,
+                        isTurnRelayed = activeTurnRelayed,
+                        candidateTypeLabel = activeCandidateLabel,
+                        connectionState = _connectionState.value
                     )
                 }
             }
@@ -1272,11 +1490,12 @@ class AdwanWebRtcManager @Inject constructor(
 
         audioManager.releaseAudioSession()
         activeCallId = ""
-        synchronized(iceQueueLock) {
-            hasRemoteDescription = false
-            pendingRemoteIceCandidates.clear()
-        }
+        activeSessionGeneration = 0L
+        activeTurnRelayed = false
+        activeCandidateLabel = ""
+        iceCandidateQueue.clear()
         _connectedOnce.value = false
+        _connectionState.value = CallConnectionState.CALL_ENDED
         _remoteVideoTrack.value = null
         _localVideoTrackFlow.value = null
     }

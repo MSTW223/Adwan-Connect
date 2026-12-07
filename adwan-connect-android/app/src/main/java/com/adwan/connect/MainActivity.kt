@@ -53,6 +53,7 @@ import com.adwan.connect.service.IncomingCallView
 import com.adwan.connect.service.LocalSignalingService
 import com.adwan.connect.ui.screens.ChatScreen
 import com.adwan.connect.ui.screens.HomeScreen
+import com.adwan.connect.ui.screens.NetworkSettingsScreen
 import com.adwan.connect.ui.screens.OnboardingProfileScreen
 import com.adwan.connect.ui.screens.QrScannerScreen
 import com.adwan.connect.ui.screens.SettingsScreen
@@ -98,6 +99,9 @@ class MainActivity : AppCompatActivity() {
             val displayName by viewModel.displayName.collectAsState()
             val localIp by viewModel.localIp.collectAsState()
             val connectionRoute by viewModel.connectionRoute.collectAsState()
+            val localCallingEnabled by viewModel.localCallingEnabled.collectAsState()
+            val signalingProvider by viewModel.signalingProvider.collectAsState()
+            val customWssUrl by viewModel.customWssUrl.collectAsState()
             val stunEnabled by viewModel.stunEnabled.collectAsState()
             val stunUrl by viewModel.stunUrl.collectAsState()
             val turnEnabled by viewModel.turnEnabled.collectAsState()
@@ -105,6 +109,9 @@ class MainActivity : AppCompatActivity() {
             val turnUsername by viewModel.turnUsername.collectAsState()
             val turnPassword by viewModel.turnPassword.collectAsState()
             val internetRelayEnabled by viewModel.internetRelayEnabled.collectAsState()
+            val turnStatus by viewModel.turnServerStatus.collectAsState()
+            val diagnosticsSnapshot by viewModel.diagnosticsSnapshot.collectAsState()
+            val isTestingNetwork by viewModel.isTestingNetwork.collectAsState()
             val peers by viewModel.discoveredPeers.collectAsState()
             val contacts by viewModel.contacts.collectAsState()
             val history by viewModel.callHistory.collectAsState()
@@ -205,7 +212,6 @@ class MainActivity : AppCompatActivity() {
             }
 
             AdwanConnectTheme(darkTheme = darkMode) {
-                // Separate states: (1) Incoming Ringing UI, (2) Active Call UI, (3) App Navigation
                 if (incomingInvitation != null && activeCall == null) {
                     val inv = incomingInvitation!!
                     IncomingCallView(
@@ -280,6 +286,9 @@ class MainActivity : AppCompatActivity() {
                                 contacts = contacts,
                                 callHistory = history,
                                 onScanQr = { navController.navigate("qr_scanner") },
+                                onImportQrImage = { uri ->
+                                    viewModel.importQrFromImageUri(uri)
+                                },
                                 onOpenProfile = { navController.navigate("profile") },
                                 onOpenSettings = { navController.navigate("settings") },
                                 onCallPeer = { uuid, name, ip, port, isVideo ->
@@ -308,6 +317,18 @@ class MainActivity : AppCompatActivity() {
                                 onQrDetected = { raw ->
                                     val payload = viewModel.handleScannedQr(raw)
                                     if (payload != null) {
+                                        navController.popBackStack()
+                                        viewModel.startOutgoingCall(
+                                            payload.uuid,
+                                            payload.name,
+                                            payload.ip,
+                                            payload.port,
+                                            true
+                                        )
+                                    }
+                                },
+                                onImportImageUri = { uri ->
+                                    viewModel.importQrFromImageUri(uri) { payload ->
                                         navController.popBackStack()
                                         viewModel.startOutgoingCall(
                                             payload.uuid,
@@ -349,28 +370,61 @@ class MainActivity : AppCompatActivity() {
                                 thermalGuardEnabled = thermalGuard,
                                 ringingTimeoutSec = ringingTimeoutSec,
                                 fingerprint = viewModel.selfFingerprint,
+                                localCallingEnabled = localCallingEnabled,
                                 internetRelayEnabled = internetRelayEnabled,
+                                signalingProvider = signalingProvider,
                                 stunEnabled = stunEnabled,
-                                stunUrl = stunUrl,
                                 turnEnabled = turnEnabled,
-                                turnUrl = turnUrl,
-                                turnUsername = turnUsername,
-                                turnPassword = turnPassword,
                                 availableUpdate = availableUpdate,
                                 updateCheckError = updateCheckError,
                                 updateDownloadState = updateDownloadState,
                                 onBack = { navController.popBackStack() },
+                                onOpenNetworkSettings = { navController.navigate("network_settings") },
                                 onLanguageSelected = { viewModel.setAppLanguage(it) },
                                 onDarkModeChanged = { viewModel.setDarkMode(it) },
                                 onVideoPresetChanged = { viewModel.setVideoPreset(it) },
                                 onThermalGuardChanged = { viewModel.setThermalGuard(it) },
                                 onRingingTimeoutChanged = { viewModel.setRingingTimeoutSec(it) },
-                                onSaveIceSettings = { relayEn, sEn, sUrl, tEn, tUrl, tUser, tPass ->
-                                    viewModel.saveIceServerSettings(relayEn, sEn, sUrl, tEn, tUrl, tUser, tPass)
-                                },
                                 onCheckUpdates = { viewModel.checkForUpdates() },
                                 onDownloadUpdate = { viewModel.downloadAndInstallUpdate(it) },
                                 onDismissUpdate = { viewModel.dismissUpdateDialog() }
+                            )
+                        }
+
+                        composable("network_settings") {
+                            NetworkSettingsScreen(
+                                localIp = localIp,
+                                localCallingEnabled = localCallingEnabled,
+                                internetRelayEnabled = internetRelayEnabled,
+                                signalingProvider = signalingProvider,
+                                customWssUrl = customWssUrl,
+                                stunEnabled = stunEnabled,
+                                stunServersText = stunUrl,
+                                turnEnabled = turnEnabled,
+                                turnUrl = turnUrl,
+                                turnUsername = turnUsername,
+                                turnPassword = turnPassword,
+                                turnStatus = turnStatus,
+                                diagnostics = diagnosticsSnapshot,
+                                isTestingNetwork = isTestingNetwork,
+                                onBack = { navController.popBackStack() },
+                                onSaveNetworkSettings = { localEn, netEn, prov, customWss, stunEn, stunTxt, turnEn, tUrl, tUser, tPass ->
+                                    viewModel.saveNetworkSettings(
+                                        localCallingEnabled = localEn,
+                                        internetRelayEnabled = netEn,
+                                        signalingProvider = prov,
+                                        customWssUrl = customWss,
+                                        stunEnabled = stunEn,
+                                        stunText = stunTxt,
+                                        turnEnabled = turnEn,
+                                        turnUrl = tUrl,
+                                        turnUsername = tUser,
+                                        turnPassword = tPass
+                                    )
+                                },
+                                onFetchMeteredTurn = { url -> viewModel.fetchAndVerifyMeteredTurn(url) },
+                                onTestNetwork = { viewModel.runNetworkDiagnostics() },
+                                onResetNetworkDefaults = { viewModel.resetNetworkSettingsToDefaults() }
                             )
                         }
                         }

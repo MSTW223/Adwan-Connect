@@ -29,6 +29,9 @@ interface ContactDao {
         seenAt: Long
     ): Int
 
+    @Query("UPDATE contacts SET signalingPublicKey = :publicKey WHERE uuid = :uuid AND :publicKey != ''")
+    suspend fun updatePublicKeyByUuid(uuid: String, publicKey: String): Int
+
     @Query("UPDATE contacts SET isVerified = :verified WHERE uuid = :uuid")
     suspend fun updateVerified(uuid: String, verified: Boolean)
 

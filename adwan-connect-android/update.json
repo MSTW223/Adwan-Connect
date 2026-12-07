@@ -1,12 +1,12 @@
 {
-  "versionName": "1.1.3",
-  "versionCode": 104,
+  "versionName": "1.2.0",
+  "versionCode": 105,
   "releaseDate": "2026-12-07",
-  "releaseNotes": "Built-in AES-GCM encrypted internet signaling relay (zero VPS), remote ICE candidate queueing fix for 4G/Public IP calls, Metered 20GB free TURN API link support, and automatic video speaker / voice earpiece routing.",
-  "changelogAr": "إضافة مُرحّل إشارات إنترنت مشفر مدمج (بدون VPS) للاتصال عبر الشبكات الخارجية و4G/5G، إصلاح تزامن ICE للاتصال عبر الإنترنت، دعم روابط Metered TURN المجانية، وتوجيه الصوت تلقائياً للسبيكر في الفيديو والسماعة العادية في الصوت.",
-  "changelogEn": "Built-in encrypted internet signaling relay (no VPS required), WebRTC WAN ICE buffering fix, Metered 20GB/mo free TURN URL support, and automatic video speaker / voice earpiece defaults.",
-  "changelogTr": "VPS gerektirmeyen yerleşik şifreli internet sinyal aktarıcısı, WAN ICE aday tamponlama düzeltmesi, ücretsiz Metered TURN URL desteği ve görüntülü/sesli otomatik ses yönlendirmesi.",
-  "apkUrl": "https://github.com/MSTW223/Adwan-Connect/releases/download/v1.1.3/AdwanConnect-v1.1.3.apk",
+  "releaseNotes": "3-tier Hybrid Local & Internet Calling (LAN Direct, STUN P2P, Metered/Coturn TURN), ECIES P-256 encrypted signaling with anti-replay guard, dedicated IceCandidateQueue, QR image import & key rotation, and Network & Connectivity Settings with live ICE/TURN diagnostics.",
+  "changelogAr": "تطوير منظومة الاتصال الهجين (الشبكة المحلية + STUN P2P + TURN Relay)، ترقية تشفير الإشارات إلى ECIES P-256 مع حماية ضد إعادة التشغيل، إضافة طابور ICE مخصص، استيراد QR من الصور وتدوير المفاتيح، وشاشة إعدادات الشبكة والفحص التلقائي.",
+  "changelogEn": "3-tier Hybrid Calling infrastructure (LAN Direct, STUN P2P, TURN Relay), ECIES P-256 signaling with replay protection, dedicated IceCandidateQueue, QR image import & key rotation, and Network & Connectivity Settings with live ICE/TURN diagnostics.",
+  "changelogTr": "3 katmanlı Hibrit Arama altyapısı (Yerel Ağ, STUN P2P, TURN Aktarıcı), tekrar korumalı ECIES P-256 şifreli sinyalizasyon, özel IceCandidateQueue, görselden QR içe aktarma ve canlı ağ tanılama ekranı.",
+  "apkUrl": "https://github.com/MSTW223/Adwan-Connect/releases/download/v1.2.0/AdwanConnect-v1.2.0.apk",
   "minimumSupportedVersion": 100,
   "sha256Checksum": ""
 }

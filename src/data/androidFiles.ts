@@ -35,8 +35,12 @@ import adwanDatabaseKt from '../../adwan-connect-android/app/src/main/java/com/a
 import contactRepositoryImplKt from '../../adwan-connect-android/app/src/main/java/com/adwan/connect/data/repository/ContactRepositoryImpl.kt?raw';
 import lanDiscoveryEngineKt from '../../adwan-connect-android/app/src/main/java/com/adwan/connect/data/network/LanDiscoveryEngine.kt?raw';
 import localSignalingServerKt from '../../adwan-connect-android/app/src/main/java/com/adwan/connect/data/network/LocalSignalingServer.kt?raw';
+import signalCryptoAndRelayKt from '../../adwan-connect-android/app/src/main/java/com/adwan/connect/core/network/SignalCryptoAndRelay.kt?raw';
+import callConnectionManagerKt from '../../adwan-connect-android/app/src/main/java/com/adwan/connect/core/network/CallConnectionManager.kt?raw';
 import adwanAudioManagerKt from '../../adwan-connect-android/app/src/main/java/com/adwan/connect/core/audio/AdwanAudioManager.kt?raw';
 import adwanWebRtcManagerKt from '../../adwan-connect-android/app/src/main/java/com/adwan/connect/core/webrtc/AdwanWebRtcManager.kt?raw';
+import iceCandidateQueueKt from '../../adwan-connect-android/app/src/main/java/com/adwan/connect/core/webrtc/IceCandidateQueue.kt?raw';
+import meteredTurnManagerKt from '../../adwan-connect-android/app/src/main/java/com/adwan/connect/core/webrtc/MeteredTurnManager.kt?raw';
 import qrCodecManagerKt from '../../adwan-connect-android/app/src/main/java/com/adwan/connect/core/qr/QrCodecManager.kt?raw';
 import appUpdateManagerKt from '../../adwan-connect-android/app/src/main/java/com/adwan/connect/core/updater/AppUpdateManager.kt?raw';
 import adwanConnectionServiceKt from '../../adwan-connect-android/app/src/main/java/com/adwan/connect/service/AdwanConnectionService.kt?raw';
@@ -51,10 +55,12 @@ import homeScreenKt from '../../adwan-connect-android/app/src/main/java/com/adwa
 import videoCallScreenKt from '../../adwan-connect-android/app/src/main/java/com/adwan/connect/ui/screens/VideoCallScreen.kt?raw';
 import chatScreenKt from '../../adwan-connect-android/app/src/main/java/com/adwan/connect/ui/screens/ChatScreen.kt?raw';
 import settingsScreenKt from '../../adwan-connect-android/app/src/main/java/com/adwan/connect/ui/screens/SettingsScreen.kt?raw';
+import networkSettingsScreenKt from '../../adwan-connect-android/app/src/main/java/com/adwan/connect/ui/screens/NetworkSettingsScreen.kt?raw';
 import qrScannerScreenKt from '../../adwan-connect-android/app/src/main/java/com/adwan/connect/ui/screens/QrScannerScreen.kt?raw';
 import callLifecycleTestKt from '../../adwan-connect-android/app/src/test/java/com/adwan/connect/CallLifecycleAndCoordinatorTest.kt?raw';
 import iceAndAudioTestKt from '../../adwan-connect-android/app/src/test/java/com/adwan/connect/IceServerAndAudioSdpTest.kt?raw';
 import updateManifestTestKt from '../../adwan-connect-android/app/src/test/java/com/adwan/connect/UpdateManifestEvaluatorTest.kt?raw';
+import hybridInfrastructureTestKt from '../../adwan-connect-android/app/src/test/java/com/adwan/connect/HybridInfrastructureTest.kt?raw';
 
 export type AndroidLayer =
   | 'Build & CI'
@@ -341,6 +347,22 @@ export const ANDROID_PROJECT_FILES: AndroidProjectFile[] = [
     content: appModuleKt,
   },
   {
+    path: 'app/src/main/java/com/adwan/connect/core/network/SignalCryptoAndRelay.kt',
+    name: 'SignalCryptoAndRelay.kt',
+    layer: 'WebRTC & Core',
+    language: 'kotlin',
+    summary: 'Pluggable RemoteSignalingTransport, ECIES P-256 + HKDF-SHA256 + AES-256-GCM signaling cipher, ReplayProtectionGuard, and secret redactor.',
+    content: signalCryptoAndRelayKt,
+  },
+  {
+    path: 'app/src/main/java/com/adwan/connect/core/network/CallConnectionManager.kt',
+    name: 'CallConnectionManager.kt',
+    layer: 'WebRTC & Core',
+    language: 'kotlin',
+    summary: '7-state call connection state machine and active ICE candidate-pair route classifier (LAN Direct, STUN P2P, TURN Relay).',
+    content: callConnectionManagerKt,
+  },
+  {
     path: 'app/src/main/java/com/adwan/connect/core/audio/AdwanAudioManager.kt',
     name: 'AdwanAudioManager.kt',
     layer: 'WebRTC & Core',
@@ -349,11 +371,27 @@ export const ANDROID_PROJECT_FILES: AndroidProjectFile[] = [
     content: adwanAudioManagerKt,
   },
   {
+    path: 'app/src/main/java/com/adwan/connect/core/webrtc/IceCandidateQueue.kt',
+    name: 'IceCandidateQueue.kt',
+    layer: 'WebRTC & Core',
+    language: 'kotlin',
+    summary: 'Thread-safe per-call and per-generation ICE candidate FIFO queue with deduplication and ordered post-SDP flushing.',
+    content: iceCandidateQueueKt,
+  },
+  {
+    path: 'app/src/main/java/com/adwan/connect/core/webrtc/MeteredTurnManager.kt',
+    name: 'MeteredTurnManager.kt',
+    layer: 'WebRTC & Core',
+    language: 'kotlin',
+    summary: 'Verified public STUN servers, SSRF-safe Metered.ca API URL validator, manual Coturn validation, and TURN credential summary.',
+    content: meteredTurnManagerKt,
+  },
+  {
     path: 'app/src/main/java/com/adwan/connect/core/webrtc/AdwanWebRtcManager.kt',
     name: 'AdwanWebRtcManager.kt',
     layer: 'WebRTC & Core',
     language: 'kotlin',
-    summary: '1080p@30fps Camera2 + 48kHz Opus FEC VOICE_COMMUNICATION audio with gain boost, AEC/NS/AGC, and clean teardown.',
+    summary: '1080p@30fps Camera2 + 48kHz Opus FEC VOICE_COMMUNICATION audio with gain boost, ICE candidate queue, TURN probe, and clean teardown.',
     content: adwanWebRtcManagerKt,
   },
   {
@@ -481,8 +519,16 @@ export const ANDROID_PROJECT_FILES: AndroidProjectFile[] = [
     name: 'SettingsScreen.kt',
     layer: 'Compose UI',
     language: 'kotlin',
-    summary: 'Language switcher (AR/TR/EN), QR identity card, bitrate guard, WAN signaling URL, and OTA updater.',
+    summary: 'Language switcher (AR/TR/EN), QR identity card with rotation, Network Settings link, bitrate guard, and OTA updater.',
     content: settingsScreenKt,
+  },
+  {
+    path: 'app/src/main/java/com/adwan/connect/ui/screens/NetworkSettingsScreen.kt',
+    name: 'NetworkSettingsScreen.kt',
+    layer: 'Compose UI',
+    language: 'kotlin',
+    summary: 'Dedicated Network & Connectivity Settings with live ICE/TURN diagnostics, official STUN defaults, Metered/Coturn TURN setup, and reset.',
+    content: networkSettingsScreenKt,
   },
   {
     path: 'app/src/main/java/com/adwan/connect/ui/screens/QrScannerScreen.kt',
@@ -515,6 +561,14 @@ export const ANDROID_PROJECT_FILES: AndroidProjectFile[] = [
     language: 'kotlin',
     summary: 'JVM unit tests verifying update.json schema parsing and minimumSupportedVersion comparison.',
     content: updateManifestTestKt,
+  },
+  {
+    path: 'app/src/test/java/com/adwan/connect/HybridInfrastructureTest.kt',
+    name: 'HybridInfrastructureTest.kt',
+    layer: 'Tests',
+    language: 'kotlin',
+    summary: 'JVM unit tests for IceCandidateQueue, ECIES P-256 + AES-256-GCM, ReplayProtectionGuard, TurnConfigValidator, CallConnectionManager, and QR validation.',
+    content: hybridInfrastructureTestKt,
   },
 ];
 

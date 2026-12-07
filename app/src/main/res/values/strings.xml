@@ -108,4 +108,34 @@
     <string name="share_invite_link">Share Link</string>
     <string name="invite_link_copied">Connection link copied</string>
     <string name="ip_or_invite_label">IP Address or Invite Link (adwan://...)</string>
+
+    <string name="network_settings_title">Network &amp; Connectivity</string>
+    <string name="open_network_settings_btn">Open Network &amp; Connectivity Settings</string>
+    <string name="network_essentials_title">Connection Essentials</string>
+    <string name="local_calling_enable_label">Local Network Calling (Wi-Fi / Hotspot)</string>
+    <string name="connection_status_title">Connectivity Status</string>
+    <string name="status_signaling_label">Signaling Relay</string>
+    <string name="status_stun_label">STUN Traversal</string>
+    <string name="status_turn_label">TURN Relay</string>
+    <string name="test_network_btn">Test Network</string>
+    <string name="testing_network_btn">Testing Network…</string>
+    <string name="advanced_network_settings">Advanced Network Settings</string>
+    <string name="signaling_provider_title">Signaling Provider</string>
+    <string name="provider_auto_hybrid">Auto Hybrid (LAN Direct + Internet Relay)</string>
+    <string name="provider_lan_only">Local LAN Only (Offline Mode)</string>
+    <string name="provider_public_mqtt">Encrypted Internet Relay Only (WSS)</string>
+    <string name="provider_custom_wss">Custom WebSocket Server (WSS)</string>
+    <string name="custom_wss_label">Custom WSS Signaling URL</string>
+    <string name="stun_servers_title">STUN Servers</string>
+    <string name="restore_default_stun_btn">Restore Official STUN Servers</string>
+    <string name="turn_server_config_title">TURN / Metered.ca Configuration</string>
+    <string name="fetch_verify_metered_btn">Fetch &amp; Verify Metered TURN</string>
+    <string name="reset_network_defaults_btn">Reset Network Settings</string>
+    <string name="import_qr_image">Import QR Image</string>
+    <string name="rotate_connection_code">Rotate Connection Code</string>
+    <string name="connection_code_rotated">Connection code rotated with new keypair</string>
+    <string name="paste_link">Paste Link</string>
+    <string name="call_status_reconnecting">Reconnecting…</string>
+    <string name="call_status_failed">Connection Failed</string>
+    <string name="route_turn_relay_label">Route: Using TURN Relay</string>
 </resources>

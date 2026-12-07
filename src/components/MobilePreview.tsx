@@ -775,7 +775,7 @@ export function MobilePreview() {
                   </button>
                   {updateChecked && (
                     <div className="text-[11px] font-mono text-emerald-400">
-                      v1.1.1 (102) · GitHub Releases SHA-256 + Cert Verified
+                      v1.2.0 (105) · GitHub Releases SHA-256 + Cert Verified
                     </div>
                   )}
                 </div>

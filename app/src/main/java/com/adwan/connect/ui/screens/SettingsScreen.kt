@@ -16,11 +16,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -29,7 +31,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
@@ -45,11 +46,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.adwan.connect.BuildConfig
 import com.adwan.connect.R
 import com.adwan.connect.domain.model.AppUpdateInfo
+import com.adwan.connect.domain.model.SignalingProviderType
 import com.adwan.connect.domain.model.VideoResolutionPreset
 import com.adwan.connect.domain.repository.UpdateDownloadState
 
@@ -60,37 +61,27 @@ fun SettingsScreen(
     thermalGuardEnabled: Boolean,
     ringingTimeoutSec: Int,
     fingerprint: String,
+    localCallingEnabled: Boolean,
     internetRelayEnabled: Boolean,
+    signalingProvider: SignalingProviderType,
     stunEnabled: Boolean,
-    stunUrl: String,
     turnEnabled: Boolean,
-    turnUrl: String,
-    turnUsername: String,
-    turnPassword: String,
     availableUpdate: AppUpdateInfo?,
     updateCheckError: String?,
     updateDownloadState: UpdateDownloadState?,
     onBack: () -> Unit,
+    onOpenNetworkSettings: () -> Unit,
     onLanguageSelected: (String) -> Unit,
     onDarkModeChanged: (Boolean) -> Unit,
     onVideoPresetChanged: (VideoResolutionPreset) -> Unit,
     onThermalGuardChanged: (Boolean) -> Unit,
     onRingingTimeoutChanged: (Int) -> Unit,
-    onSaveIceSettings: (Boolean, Boolean, String, Boolean, String, String, String) -> Unit,
     onCheckUpdates: () -> Unit,
     onDownloadUpdate: (AppUpdateInfo) -> Unit,
     onDismissUpdate: () -> Unit
 ) {
     val context = LocalContext.current
     var checkedOnce by remember { mutableStateOf(false) }
-    var relayEnabledDraft by remember(internetRelayEnabled) { mutableStateOf(internetRelayEnabled) }
-    var stunEnabledDraft by remember(stunEnabled) { mutableStateOf(stunEnabled) }
-    var stunUrlDraft by remember(stunUrl) { mutableStateOf(stunUrl) }
-    var turnEnabledDraft by remember(turnEnabled) { mutableStateOf(turnEnabled) }
-    var turnUrlDraft by remember(turnUrl) { mutableStateOf(turnUrl) }
-    var turnUserDraft by remember(turnUsername) { mutableStateOf(turnUsername) }
-    var turnPassDraft by remember(turnPassword) { mutableStateOf(turnPassword) }
-    var networkSavedNotice by remember { mutableStateOf(false) }
 
     val canUseFullScreenIntent = remember {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
@@ -122,6 +113,29 @@ fun SettingsScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
+            SettingsSectionCard(title = stringResource(R.string.network_settings_title)) {
+                Text(
+                    text = "LAN: ${if (localCallingEnabled) "ON" else "OFF"} · Internet: ${if (internetRelayEnabled) "ON" else "OFF"} · STUN: ${if (stunEnabled) "ON" else "OFF"} · TURN: ${if (turnEnabled) "ON" else "OFF"}",
+                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                    color = MaterialTheme.colorScheme.primary
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "Signaling: ${signalingProvider.name}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                Button(
+                    onClick = onOpenNetworkSettings,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Rounded.Hub, contentDescription = null)
+                    Spacer(modifier = Modifier.size(8.dp))
+                    Text(stringResource(R.string.open_network_settings_btn))
+                }
+            }
+
             SettingsSectionCard(title = stringResource(R.string.language_setting)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -224,181 +238,6 @@ fun SettingsScreen(
                 ) {
                     Text(stringResource(R.string.dark_mode_setting), style = MaterialTheme.typography.bodyLarge)
                     Switch(checked = darkMode, onCheckedChange = onDarkModeChanged)
-                }
-            }
-
-            SettingsSectionCard(title = stringResource(R.string.stun_turn_title)) {
-                Text(
-                    text = stringResource(R.string.stun_turn_desc),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(modifier = Modifier.height(10.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = stringResource(R.string.internet_relay_enable_label),
-                        style = MaterialTheme.typography.bodyLarge,
-                        modifier = Modifier.weight(1f).padding(end = 12.dp)
-                    )
-                    Switch(
-                        checked = relayEnabledDraft,
-                        onCheckedChange = { enabled ->
-                            relayEnabledDraft = enabled
-                            onSaveIceSettings(
-                                enabled,
-                                stunEnabledDraft,
-                                stunUrlDraft,
-                                turnEnabledDraft,
-                                turnUrlDraft,
-                                turnUserDraft,
-                                turnPassDraft
-                            )
-                            networkSavedNotice = true
-                        }
-                    )
-                }
-                Spacer(modifier = Modifier.height(10.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = stringResource(R.string.stun_enable_label),
-                        style = MaterialTheme.typography.bodyLarge,
-                        modifier = Modifier.weight(1f).padding(end = 12.dp)
-                    )
-                    Switch(
-                        checked = stunEnabledDraft,
-                        onCheckedChange = { enabled ->
-                            stunEnabledDraft = enabled
-                            onSaveIceSettings(
-                                relayEnabledDraft,
-                                enabled,
-                                stunUrlDraft,
-                                turnEnabledDraft,
-                                turnUrlDraft,
-                                turnUserDraft,
-                                turnPassDraft
-                            )
-                            networkSavedNotice = true
-                        }
-                    )
-                }
-                if (stunEnabledDraft) {
-                    Spacer(modifier = Modifier.height(8.dp))
-                    OutlinedTextField(
-                        value = stunUrlDraft,
-                        onValueChange = {
-                            stunUrlDraft = it
-                            networkSavedNotice = false
-                        },
-                        label = { Text(stringResource(R.string.stun_server_label)) },
-                        placeholder = { Text(stringResource(R.string.stun_server_hint)) },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-                Spacer(modifier = Modifier.height(12.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = stringResource(R.string.turn_enable_label),
-                        style = MaterialTheme.typography.bodyLarge,
-                        modifier = Modifier.weight(1f).padding(end = 12.dp)
-                    )
-                    Switch(
-                        checked = turnEnabledDraft,
-                        onCheckedChange = { enabled ->
-                            turnEnabledDraft = enabled
-                            onSaveIceSettings(
-                                relayEnabledDraft,
-                                stunEnabledDraft,
-                                stunUrlDraft,
-                                enabled,
-                                turnUrlDraft,
-                                turnUserDraft,
-                                turnPassDraft
-                            )
-                            networkSavedNotice = true
-                        }
-                    )
-                }
-                if (turnEnabledDraft) {
-                    Spacer(modifier = Modifier.height(8.dp))
-                    OutlinedTextField(
-                        value = turnUrlDraft,
-                        onValueChange = {
-                            turnUrlDraft = it
-                            networkSavedNotice = false
-                        },
-                        label = { Text(stringResource(R.string.turn_server_label)) },
-                        placeholder = { Text(stringResource(R.string.turn_server_hint)) },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    if (!turnUrlDraft.trim().startsWith("http", ignoreCase = true)) {
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            OutlinedTextField(
-                                value = turnUserDraft,
-                                onValueChange = {
-                                    turnUserDraft = it
-                                    networkSavedNotice = false
-                                },
-                                label = { Text(stringResource(R.string.turn_user_label)) },
-                                singleLine = true,
-                                modifier = Modifier.weight(1f)
-                            )
-                            OutlinedTextField(
-                                value = turnPassDraft,
-                                onValueChange = {
-                                    turnPassDraft = it
-                                    networkSavedNotice = false
-                                },
-                                label = { Text(stringResource(R.string.turn_pass_label)) },
-                                visualTransformation = PasswordVisualTransformation(),
-                                singleLine = true,
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                    }
-                }
-                Spacer(modifier = Modifier.height(10.dp))
-                Button(
-                    onClick = {
-                        onSaveIceSettings(
-                            relayEnabledDraft,
-                            stunEnabledDraft,
-                            stunUrlDraft,
-                            turnEnabledDraft,
-                            turnUrlDraft,
-                            turnUserDraft,
-                            turnPassDraft
-                        )
-                        networkSavedNotice = true
-                    },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(stringResource(R.string.save_network_settings))
-                }
-                if (networkSavedNotice) {
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = stringResource(R.string.saved_network_toast),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.secondary
-                    )
                 }
             }
 
