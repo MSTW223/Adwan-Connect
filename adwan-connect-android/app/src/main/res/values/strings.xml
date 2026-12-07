@@ -91,16 +91,21 @@
     <string name="route_lan_label">Route: Local LAN</string>
     <string name="route_internet_label">Route: Internet (STUN / TURN)</string>
     <string name="route_offline_label">Route: Offline</string>
-    <string name="stun_turn_title">STUN &amp; TURN Relay Options</string>
-    <string name="stun_turn_desc">Enable public STUN for P2P NAT traversal and optional TURN relay when strict carrier firewalls block direct connections.</string>
+    <string name="stun_turn_title">Internet Calling, STUN &amp; TURN</string>
+    <string name="stun_turn_desc">Built-in encrypted internet relay works without a VPS when calling paired contacts across 4G/5G. Add a free Metered.ca API URL (20 GB/mo) or Coturn TURN server if strict carrier NAT blocks direct STUN calls.</string>
+    <string name="internet_relay_enable_label">Internet Signaling Relay (No VPS)</string>
     <string name="stun_enable_label">Enable STUN Server</string>
     <string name="stun_server_label">STUN Server URL</string>
     <string name="stun_server_hint">stun:stun.l.google.com:19302</string>
     <string name="turn_enable_label">Enable TURN Server</string>
-    <string name="turn_server_label">TURN Server URL</string>
-    <string name="turn_server_hint">turn:relay.example.com:3478</string>
+    <string name="turn_server_label">TURN URL or Metered API Link</string>
+    <string name="turn_server_hint">turn:host:3478 or https://app.metered.live/api/v1/turn/credentials?apiKey=...</string>
     <string name="turn_user_label">TURN Username (Optional)</string>
     <string name="turn_pass_label">TURN Password (Optional)</string>
-    <string name="save_network_settings">Save STUN &amp; TURN Settings</string>
-    <string name="saved_network_toast">STUN &amp; TURN settings saved</string>
+    <string name="save_network_settings">Save Network Settings</string>
+    <string name="saved_network_toast">Internet, STUN &amp; TURN settings saved</string>
+    <string name="copy_invite_link">Copy Invite Link</string>
+    <string name="share_invite_link">Share Link</string>
+    <string name="invite_link_copied">Connection link copied</string>
+    <string name="ip_or_invite_label">IP Address or Invite Link (adwan://...)</string>
 </resources>

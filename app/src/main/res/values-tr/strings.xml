@@ -91,16 +91,21 @@
     <string name="route_lan_label">Yol: Yerel Ağ (LAN)</string>
     <string name="route_internet_label">Yol: İnternet (STUN / TURN)</string>
     <string name="route_offline_label">Yol: Çevrimdışı</string>
-    <string name="stun_turn_title">STUN ve TURN Seçenekleri</string>
-    <string name="stun_turn_desc">Doğrudan P2P bağlantı için STUN sunucusunu, katı güvenlik duvarları için isteğe bağlı TURN aktarımını etkinleştirin.</string>
+    <string name="stun_turn_title">İnternet Araması, STUN ve TURN</string>
+    <string name="stun_turn_desc">Dahili şifreli internet aktarıcı, eşleşen kişilerle 4G/5G üzerinden VPS olmadan çalışır. Katı operatör NAT engellerse ücretsiz Metered API URL veya Coturn TURN ekleyin.</string>
+    <string name="internet_relay_enable_label">İnternet Sinyal Aktarıcısı (VPS\'siz)</string>
     <string name="stun_enable_label">STUN Sunucusunu Etkinleştir</string>
     <string name="stun_server_label">STUN Sunucusu (URL)</string>
     <string name="stun_server_hint">stun:stun.l.google.com:19302</string>
     <string name="turn_enable_label">TURN Sunucusunu Etkinleştir</string>
-    <string name="turn_server_label">TURN Sunucusu (URL)</string>
-    <string name="turn_server_hint">turn:relay.example.com:3478</string>
+    <string name="turn_server_label">TURN URL veya Metered API Linki</string>
+    <string name="turn_server_hint">turn:host:3478 veya https://app.metered.live/api/v1/turn/credentials?apiKey=...</string>
     <string name="turn_user_label">TURN Kullanıcı Adı (İsteğe Bağlı)</string>
     <string name="turn_pass_label">TURN Parolası (İsteğe Bağlı)</string>
-    <string name="save_network_settings">STUN ve TURN Ayarlarını Kaydet</string>
-    <string name="saved_network_toast">STUN ve TURN ayarları kaydedildi</string>
+    <string name="save_network_settings">Ağ Ayarlarını Kaydet</string>
+    <string name="saved_network_toast">İnternet, STUN ve TURN ayarları kaydedildi</string>
+    <string name="copy_invite_link">Bağlantı Linkini Kopyala</string>
+    <string name="share_invite_link">Linki Paylaş</string>
+    <string name="invite_link_copied">Bağlantı linki kopyalandı</string>
+    <string name="ip_or_invite_label">IP Adresi veya Davet Linki (adwan://...)</string>
 </resources>

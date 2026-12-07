@@ -91,16 +91,21 @@
     <string name="route_lan_label">المسار: محلي (LAN)</string>
     <string name="route_internet_label">المسار: إنترنت (STUN / TURN)</string>
     <string name="route_offline_label">المسار: غير متصل</string>
-    <string name="stun_turn_title">خيارات تفعيل STUN و TURN</string>
-    <string name="stun_turn_desc">تفعيل خادم STUN لتمرير الاتصال المباشر عبر NAT، وخيار تفعيل خادم TURN عند وجود قيود شبكة أو جدار حماية صارم.</string>
+    <string name="stun_turn_title">الاتصال الخارجي وخيارات STUN و TURN</string>
+    <string name="stun_turn_desc">يتيح مُرحّل الإشارات المشفّر المدمج الاتصال عبر 4G/5G بدون خادم خاص بعد تبادل رابط أو QR. وإذا حظر مزود الإنترنت الاتصال المباشر، فعّل TURN وألصق رابط Metered المجاني (20GB شهرياً) أو خادم Coturn.</string>
+    <string name="internet_relay_enable_label">مُرحّل إشارات الإنترنت المدمج (بدون VPS)</string>
     <string name="stun_enable_label">تفعيل خادم STUN</string>
     <string name="stun_server_label">رابط خادم STUN</string>
     <string name="stun_server_hint">stun:stun.l.google.com:19302</string>
     <string name="turn_enable_label">تفعيل خادم TURN</string>
-    <string name="turn_server_label">رابط خادم TURN</string>
-    <string name="turn_server_hint">turn:relay.example.com:3478</string>
+    <string name="turn_server_label">رابط TURN أو رابط Metered المجاني</string>
+    <string name="turn_server_hint">turn:host:3478 أو https://app.metered.live/api/v1/turn/credentials?apiKey=...</string>
     <string name="turn_user_label">اسم مستخدم TURN (اختياري)</string>
     <string name="turn_pass_label">كلمة مرور TURN (اختياري)</string>
-    <string name="save_network_settings">حفظ إعدادات STUN و TURN</string>
-    <string name="saved_network_toast">تم حفظ إعدادات STUN و TURN</string>
+    <string name="save_network_settings">حفظ إعدادات الشبكة</string>
+    <string name="saved_network_toast">تم حفظ إعدادات الإنترنت و STUN و TURN</string>
+    <string name="copy_invite_link">نسخ رابط الاتصال</string>
+    <string name="share_invite_link">مشاركة الرابط</string>
+    <string name="invite_link_copied">تم نسخ رابط الاتصال</string>
+    <string name="ip_or_invite_label">عنوان IP أو رابط الاتصال (adwan://...)</string>
 </resources>

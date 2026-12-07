@@ -121,6 +121,9 @@ class MainViewModel @Inject constructor(
     private val _turnPassword = MutableStateFlow(keyManager.getTurnPassword())
     val turnPassword: StateFlow<String> = _turnPassword.asStateFlow()
 
+    private val _internetRelayEnabled = MutableStateFlow(keyManager.isInternetRelayEnabled())
+    val internetRelayEnabled: StateFlow<Boolean> = _internetRelayEnabled.asStateFlow()
+
     private val _activeCall = MutableStateFlow<ActiveCallSession?>(null)
     val activeCall: StateFlow<ActiveCallSession?> = _activeCall.asStateFlow()
 
@@ -158,6 +161,10 @@ class MainViewModel @Inject constructor(
     private var webRtcStartedForOutgoing: Boolean = false
 
     init {
+        signalingRepository.configureRelay(selfUuid, _internetRelayEnabled.value)
+        if (_turnEnabled.value && _turnUrl.value.isNotBlank()) {
+            webRtcManager.refreshDynamicTurnCredentialsAsync(_turnUrl.value)
+        }
         observeIncomingSignals()
         observeIncomingDataChannelMessages()
         observeRouteAndNetworkChanges()
@@ -375,19 +382,34 @@ class MainViewModel @Inject constructor(
         }
     }
 
-    fun addManualContact(name: String, ip: String, port: Int = LocalSignalingService.LOCAL_WS_PORT) {
+    fun addManualContact(name: String, ipOrInviteLink: String, port: Int = LocalSignalingService.LOCAL_WS_PORT) {
+        val trimmedInput = ipOrInviteLink.trim()
+        val parsedInvite = qrCodecManager.decodeFromRawQr(trimmedInput)
         viewModelScope.launch {
-            val syntheticUuid = "manual-${ip.replace('.', '-')}"
-            contactRepository.upsertContact(
-                Contact(
-                    uuid = syntheticUuid,
-                    displayName = name.trim(),
-                    lastKnownIp = ip.trim(),
-                    wsPort = port,
-                    fingerprint = "PENDING_VERIFICATION",
-                    isVerified = false
+            if (parsedInvite != null) {
+                contactRepository.upsertContact(
+                    Contact(
+                        uuid = parsedInvite.uuid,
+                        displayName = name.trim().ifBlank { parsedInvite.name },
+                        lastKnownIp = parsedInvite.ip,
+                        wsPort = parsedInvite.port,
+                        fingerprint = parsedInvite.fp,
+                        isVerified = parsedInvite.fp.isNotBlank()
+                    )
                 )
-            )
+            } else {
+                val syntheticUuid = "manual-${trimmedInput.replace('.', '-').replace(':', '-')}"
+                contactRepository.upsertContact(
+                    Contact(
+                        uuid = syntheticUuid,
+                        displayName = name.trim(),
+                        lastKnownIp = trimmedInput,
+                        wsPort = port,
+                        fingerprint = "PENDING_VERIFICATION",
+                        isVerified = false
+                    )
+                )
+            }
         }
     }
 
@@ -408,17 +430,18 @@ class MainViewModel @Inject constructor(
         return payload
     }
 
-    fun generateMyQrBitmap(): Bitmap {
-        val deepLink = qrCodecManager.encodeToDeepLink(
-            QrConnectPayload(
-                uuid = selfUuid,
-                name = _displayName.value,
-                ip = localIp.value,
-                port = LocalSignalingService.LOCAL_WS_PORT,
-                fp = selfFingerprint
-            )
+    fun buildMyInviteDeepLink(): String = qrCodecManager.encodeToDeepLink(
+        QrConnectPayload(
+            uuid = selfUuid,
+            name = _displayName.value,
+            ip = localIp.value,
+            port = LocalSignalingService.LOCAL_WS_PORT,
+            fp = selfFingerprint
         )
-        return qrCodecManager.generateQrBitmap(deepLink, 512)
+    )
+
+    fun generateMyQrBitmap(): Bitmap {
+        return qrCodecManager.generateQrBitmap(buildMyInviteDeepLink(), 512)
     }
 
     fun startOutgoingCall(peerUuid: String, peerName: String, peerIp: String, peerPort: Int, isVideo: Boolean) {
@@ -780,6 +803,7 @@ class MainViewModel @Inject constructor(
     }
 
     fun saveIceServerSettings(
+        internetRelayEnabled: Boolean = _internetRelayEnabled.value,
         stunEnabled: Boolean,
         stunUrl: String,
         turnEnabled: Boolean,
@@ -791,6 +815,7 @@ class MainViewModel @Inject constructor(
         val cleanTurn = turnUrl.trim()
         val cleanUser = turnUsername.trim()
 
+        keyManager.setInternetRelayEnabled(internetRelayEnabled)
         keyManager.setStunEnabled(stunEnabled)
         keyManager.setStunUrl(cleanStun)
         keyManager.setTurnEnabled(turnEnabled)
@@ -798,12 +823,18 @@ class MainViewModel @Inject constructor(
         keyManager.setTurnUsername(cleanUser)
         keyManager.setTurnPassword(turnPassword)
 
+        _internetRelayEnabled.value = internetRelayEnabled
         _stunEnabled.value = stunEnabled
         _stunUrl.value = cleanStun
         _turnEnabled.value = turnEnabled
         _turnUrl.value = cleanTurn
         _turnUsername.value = cleanUser
         _turnPassword.value = turnPassword
+
+        signalingRepository.configureRelay(selfUuid, internetRelayEnabled)
+        if (turnEnabled && cleanTurn.isNotBlank()) {
+            webRtcManager.refreshDynamicTurnCredentialsAsync(cleanTurn)
+        }
     }
 
     fun checkForUpdates() {

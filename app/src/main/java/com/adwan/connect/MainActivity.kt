@@ -104,6 +104,7 @@ class MainActivity : AppCompatActivity() {
             val turnUrl by viewModel.turnUrl.collectAsState()
             val turnUsername by viewModel.turnUsername.collectAsState()
             val turnPassword by viewModel.turnPassword.collectAsState()
+            val internetRelayEnabled by viewModel.internetRelayEnabled.collectAsState()
             val peers by viewModel.discoveredPeers.collectAsState()
             val contacts by viewModel.contacts.collectAsState()
             val history by viewModel.callHistory.collectAsState()
@@ -348,6 +349,7 @@ class MainActivity : AppCompatActivity() {
                                 thermalGuardEnabled = thermalGuard,
                                 ringingTimeoutSec = ringingTimeoutSec,
                                 fingerprint = viewModel.selfFingerprint,
+                                internetRelayEnabled = internetRelayEnabled,
                                 stunEnabled = stunEnabled,
                                 stunUrl = stunUrl,
                                 turnEnabled = turnEnabled,
@@ -363,8 +365,8 @@ class MainActivity : AppCompatActivity() {
                                 onVideoPresetChanged = { viewModel.setVideoPreset(it) },
                                 onThermalGuardChanged = { viewModel.setThermalGuard(it) },
                                 onRingingTimeoutChanged = { viewModel.setRingingTimeoutSec(it) },
-                                onSaveIceSettings = { sEn, sUrl, tEn, tUrl, tUser, tPass ->
-                                    viewModel.saveIceServerSettings(sEn, sUrl, tEn, tUrl, tUser, tPass)
+                                onSaveIceSettings = { relayEn, sEn, sUrl, tEn, tUrl, tUser, tPass ->
+                                    viewModel.saveIceServerSettings(relayEn, sEn, sUrl, tEn, tUrl, tUser, tPass)
                                 },
                                 onCheckUpdates = { viewModel.checkForUpdates() },
                                 onDownloadUpdate = { viewModel.downloadAndInstallUpdate(it) },

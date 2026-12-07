@@ -57,6 +57,7 @@ class LocalSignalingService : Service() {
         val name = keyManager.getDisplayName()
         val fp = keyManager.getIdentityFingerprint()
 
+        signalingRepository.configureRelay(uuid, keyManager.isInternetRelayEnabled())
         signalingRepository.startLocalServer(LOCAL_WS_PORT)
         discoveryRepository.startDiscovery(uuid, name, LOCAL_WS_PORT, fp)
 

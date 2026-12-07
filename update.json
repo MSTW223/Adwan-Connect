@@ -1,12 +1,12 @@
 {
-  "versionName": "1.1.2",
-  "versionCode": 103,
+  "versionName": "1.1.3",
+  "versionCode": 104,
   "releaseDate": "2026-12-07",
-  "releaseNotes": "Automatic external loudspeaker routing for video calls and regular earpiece routing for voice calls (with Telecom route sync), crystal-clear VoIP audio, and STUN/TURN toggles.",
-  "changelogAr": "توجيه الصوت تلقائياً إلى السبيكر الخارجي في مكالمات الفيديو وإلى السماعة العادية في المكالمات الصوتية مع الحفاظ على وضوح الصوت وخيارات STUN و TURN.",
-  "changelogEn": "Default external loudspeaker for video calls and regular earpiece for voice calls with Android Telecom synchronization, plus clear VoIP audio and STUN/TURN toggles.",
-  "changelogTr": "Görüntülü aramalarda harici hoparlör, sesli aramalarda ahize varsayılan ses yönlendirmesi ve net VoIP ses düzeltmeleri.",
-  "apkUrl": "https://github.com/MSTW223/Adwan-Connect/releases/download/v1.1.2/AdwanConnect-v1.1.2.apk",
+  "releaseNotes": "Built-in AES-GCM encrypted internet signaling relay (zero VPS), remote ICE candidate queueing fix for 4G/Public IP calls, Metered 20GB free TURN API link support, and automatic video speaker / voice earpiece routing.",
+  "changelogAr": "إضافة مُرحّل إشارات إنترنت مشفر مدمج (بدون VPS) للاتصال عبر الشبكات الخارجية و4G/5G، إصلاح تزامن ICE للاتصال عبر الإنترنت، دعم روابط Metered TURN المجانية، وتوجيه الصوت تلقائياً للسبيكر في الفيديو والسماعة العادية في الصوت.",
+  "changelogEn": "Built-in encrypted internet signaling relay (no VPS required), WebRTC WAN ICE buffering fix, Metered 20GB/mo free TURN URL support, and automatic video speaker / voice earpiece defaults.",
+  "changelogTr": "VPS gerektirmeyen yerleşik şifreli internet sinyal aktarıcısı, WAN ICE aday tamponlama düzeltmesi, ücretsiz Metered TURN URL desteği ve görüntülü/sesli otomatik ses yönlendirmesi.",
+  "apkUrl": "https://github.com/MSTW223/Adwan-Connect/releases/download/v1.1.3/AdwanConnect-v1.1.3.apk",
   "minimumSupportedVersion": 100,
   "sha256Checksum": ""
 }

@@ -60,6 +60,7 @@ fun SettingsScreen(
     thermalGuardEnabled: Boolean,
     ringingTimeoutSec: Int,
     fingerprint: String,
+    internetRelayEnabled: Boolean,
     stunEnabled: Boolean,
     stunUrl: String,
     turnEnabled: Boolean,
@@ -75,13 +76,14 @@ fun SettingsScreen(
     onVideoPresetChanged: (VideoResolutionPreset) -> Unit,
     onThermalGuardChanged: (Boolean) -> Unit,
     onRingingTimeoutChanged: (Int) -> Unit,
-    onSaveIceSettings: (Boolean, String, Boolean, String, String, String) -> Unit,
+    onSaveIceSettings: (Boolean, Boolean, String, Boolean, String, String, String) -> Unit,
     onCheckUpdates: () -> Unit,
     onDownloadUpdate: (AppUpdateInfo) -> Unit,
     onDismissUpdate: () -> Unit
 ) {
     val context = LocalContext.current
     var checkedOnce by remember { mutableStateOf(false) }
+    var relayEnabledDraft by remember(internetRelayEnabled) { mutableStateOf(internetRelayEnabled) }
     var stunEnabledDraft by remember(stunEnabled) { mutableStateOf(stunEnabled) }
     var stunUrlDraft by remember(stunUrl) { mutableStateOf(stunUrl) }
     var turnEnabledDraft by remember(turnEnabled) { mutableStateOf(turnEnabled) }
@@ -231,23 +233,34 @@ fun SettingsScreen(
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    text = buildString {
-                        append("ICE: STUN ").append(if (stunEnabledDraft) "ON" else "OFF")
-                        append(" · TURN ").append(
-                            if (turnEnabledDraft && turnUrlDraft.isNotBlank()) "ON"
-                            else if (turnEnabledDraft) "ON (URL empty)"
-                            else "OFF"
-                        )
-                    },
-                    style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Monospace),
-                    color = if (stunEnabledDraft || (turnEnabledDraft && turnUrlDraft.isNotBlank())) {
-                        MaterialTheme.colorScheme.secondary
-                    } else {
-                        MaterialTheme.colorScheme.primary
-                    }
-                )
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = stringResource(R.string.internet_relay_enable_label),
+                        style = MaterialTheme.typography.bodyLarge,
+                        modifier = Modifier.weight(1f).padding(end = 12.dp)
+                    )
+                    Switch(
+                        checked = relayEnabledDraft,
+                        onCheckedChange = { enabled ->
+                            relayEnabledDraft = enabled
+                            onSaveIceSettings(
+                                enabled,
+                                stunEnabledDraft,
+                                stunUrlDraft,
+                                turnEnabledDraft,
+                                turnUrlDraft,
+                                turnUserDraft,
+                                turnPassDraft
+                            )
+                            networkSavedNotice = true
+                        }
+                    )
+                }
                 Spacer(modifier = Modifier.height(10.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -264,6 +277,7 @@ fun SettingsScreen(
                         onCheckedChange = { enabled ->
                             stunEnabledDraft = enabled
                             onSaveIceSettings(
+                                relayEnabledDraft,
                                 enabled,
                                 stunUrlDraft,
                                 turnEnabledDraft,
@@ -305,6 +319,7 @@ fun SettingsScreen(
                         onCheckedChange = { enabled ->
                             turnEnabledDraft = enabled
                             onSaveIceSettings(
+                                relayEnabledDraft,
                                 stunEnabledDraft,
                                 stunUrlDraft,
                                 enabled,
@@ -329,38 +344,41 @@ fun SettingsScreen(
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        OutlinedTextField(
-                            value = turnUserDraft,
-                            onValueChange = {
-                                turnUserDraft = it
-                                networkSavedNotice = false
-                            },
-                            label = { Text(stringResource(R.string.turn_user_label)) },
-                            singleLine = true,
-                            modifier = Modifier.weight(1f)
-                        )
-                        OutlinedTextField(
-                            value = turnPassDraft,
-                            onValueChange = {
-                                turnPassDraft = it
-                                networkSavedNotice = false
-                            },
-                            label = { Text(stringResource(R.string.turn_pass_label)) },
-                            visualTransformation = PasswordVisualTransformation(),
-                            singleLine = true,
-                            modifier = Modifier.weight(1f)
-                        )
+                    if (!turnUrlDraft.trim().startsWith("http", ignoreCase = true)) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedTextField(
+                                value = turnUserDraft,
+                                onValueChange = {
+                                    turnUserDraft = it
+                                    networkSavedNotice = false
+                                },
+                                label = { Text(stringResource(R.string.turn_user_label)) },
+                                singleLine = true,
+                                modifier = Modifier.weight(1f)
+                            )
+                            OutlinedTextField(
+                                value = turnPassDraft,
+                                onValueChange = {
+                                    turnPassDraft = it
+                                    networkSavedNotice = false
+                                },
+                                label = { Text(stringResource(R.string.turn_pass_label)) },
+                                visualTransformation = PasswordVisualTransformation(),
+                                singleLine = true,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
                     }
                 }
                 Spacer(modifier = Modifier.height(10.dp))
                 Button(
                     onClick = {
                         onSaveIceSettings(
+                            relayEnabledDraft,
                             stunEnabledDraft,
                             stunUrlDraft,
                             turnEnabledDraft,

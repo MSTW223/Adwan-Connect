@@ -35,6 +35,7 @@ class SecurityKeyManager @Inject constructor(
         private const val KEY_TURN_URL = "turn_server_url"
         private const val KEY_TURN_USER = "turn_server_user"
         private const val KEY_TURN_PASS = "turn_server_pass"
+        private const val KEY_INTERNET_RELAY_ENABLED = "internet_relay_enabled"
         private const val KEYSTORE_ALIAS = "adwan_identity_ecdsa_key"
         const val DEFAULT_RING_TIMEOUT_SEC = 45
         const val DEFAULT_STUN_URL = "stun:stun.l.google.com:19302"
@@ -144,6 +145,13 @@ class SecurityKeyManager @Inject constructor(
 
     fun setTurnPassword(password: String) {
         securePrefs.edit().putString(KEY_TURN_PASS, password).apply()
+    }
+
+    fun isInternetRelayEnabled(): Boolean =
+        securePrefs.getBoolean(KEY_INTERNET_RELAY_ENABLED, true)
+
+    fun setInternetRelayEnabled(enabled: Boolean) {
+        securePrefs.edit().putBoolean(KEY_INTERNET_RELAY_ENABLED, enabled).apply()
     }
 
     fun getOrCreateSqlCipherPassphrase(): ByteArray {

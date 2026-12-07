@@ -213,7 +213,7 @@ fun HomeScreen(
 
     if (showAddManualDialog) {
         var name by remember { mutableStateOf("") }
-        var ip by remember { mutableStateOf("192.168.1.") }
+        var ipOrInvite by remember { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { showAddManualDialog = false },
             title = { Text(stringResource(R.string.add_contact_manual)) },
@@ -227,9 +227,10 @@ fun HomeScreen(
                         modifier = Modifier.fillMaxWidth()
                     )
                     OutlinedTextField(
-                        value = ip,
-                        onValueChange = { ip = it },
-                        label = { Text(stringResource(R.string.local_ip_label)) },
+                        value = ipOrInvite,
+                        onValueChange = { ipOrInvite = it },
+                        label = { Text(stringResource(R.string.ip_or_invite_label)) },
+                        placeholder = { Text("192.168.1.50 / adwan://connect?...") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -237,8 +238,10 @@ fun HomeScreen(
             },
             confirmButton = {
                 Button(onClick = {
-                    if (name.isNotBlank() && ip.isNotBlank()) {
-                        onAddManualContact(name, ip)
+                    val trimmed = ipOrInvite.trim()
+                    val isInvite = trimmed.startsWith("adwan://connect")
+                    if (trimmed.isNotBlank() && (name.isNotBlank() || isInvite)) {
+                        onAddManualContact(name, trimmed)
                         showAddManualDialog = false
                     }
                 }) {

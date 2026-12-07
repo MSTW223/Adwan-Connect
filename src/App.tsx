@@ -232,7 +232,7 @@ export default function App() {
                 </li>
                 <li>
                   Open the <strong className="text-slate-900 dark:text-white">Actions</strong> tab or push
-                  a tag (<span className="font-mono text-xs">v1.1.2</span>) to run unit tests, build{' '}
+                  a tag (<span className="font-mono text-xs">v1.1.3</span>) to run unit tests, build{' '}
                   <span className="font-mono text-xs">app-release.apk</span>, and publish{' '}
                   <span className="font-mono text-xs">update.json</span> to GitHub Releases.
                 </li>
@@ -240,10 +240,9 @@ export default function App() {
 
               <div className="pt-2 border-t border-slate-200 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400 space-y-1">
                 <div>
-                  Included v1.1.2 updates: Automatic loudspeaker routing for video calls &amp;
-                  earpiece routing for voice calls with Telecom sync, native HAL sample rate &amp;
-                  non-stacked AEC/NS audio clarity, STUN/TURN toggles in Settings, and in-place OTA
-                  updates.
+                  Included v1.1.3 updates: Built-in AES-GCM encrypted MQTT-over-WSS internet
+                  signaling relay (zero VPS), WebRTC WAN ICE buffering fix, Metered 20GB free TURN
+                  API URL support, and automatic video speaker / voice earpiece defaults.
                 </div>
               </div>
             </div>

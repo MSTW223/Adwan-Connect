@@ -61,10 +61,15 @@ import org.webrtc.VideoCapturer
 import org.webrtc.VideoSource
 import org.webrtc.VideoTrack
 import org.webrtc.audio.JavaAudioDeviceModule
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
 import java.nio.ByteBuffer
 import java.util.UUID
+import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -107,8 +112,52 @@ internal object IceServerHelper {
     const val DEFAULT_STUN_URL = "stun:stun.l.google.com:19302"
     private val FALLBACK_STUNS = listOf(
         "stun:stun1.l.google.com:19302",
-        "stun:stun.cloudflare.com:3478"
+        "stun:stun2.l.google.com:19302",
+        "stun:stun.cloudflare.com:3478",
+        "stun:stun.relay.metered.ca:80"
     )
+
+    fun isCredentialsEndpointUrl(url: String): Boolean {
+        val clean = url.trim().lowercase()
+        return clean.startsWith("https://") || clean.startsWith("http://")
+    }
+
+    fun parseIceServersJsonArray(rawJson: String): List<IceServerSpec> {
+        val specs = mutableListOf<IceServerSpec>()
+        val trimmed = rawJson.trim()
+        val array = when {
+            trimmed.startsWith("[") -> runCatching { JSONArray(trimmed) }.getOrNull()
+            trimmed.startsWith("{") -> runCatching {
+                val obj = JSONObject(trimmed)
+                obj.optJSONArray("iceServers") ?: obj.optJSONArray("servers")
+            }.getOrNull()
+            else -> null
+        } ?: return emptyList()
+
+        for (i in 0 until array.length()) {
+            val item = array.optJSONObject(i) ?: continue
+            val username = item.optString("username", "").trim()
+            val credential = item.optString("credential", "")
+            val urlsVal = item.opt("urls") ?: item.opt("url") ?: continue
+            when (urlsVal) {
+                is String -> {
+                    val u = urlsVal.trim()
+                    if (u.startsWith("stun:") || u.startsWith("turn:") || u.startsWith("turns:")) {
+                        specs.add(IceServerSpec(url = u, username = username, password = credential))
+                    }
+                }
+                is JSONArray -> {
+                    for (j in 0 until urlsVal.length()) {
+                        val u = urlsVal.optString(j, "").trim()
+                        if (u.startsWith("stun:") || u.startsWith("turn:") || u.startsWith("turns:")) {
+                            specs.add(IceServerSpec(url = u, username = username, password = credential))
+                        }
+                    }
+                }
+            }
+        }
+        return specs
+    }
 
     fun buildIceServerSpecs(
         stunEnabled: Boolean,
@@ -116,7 +165,8 @@ internal object IceServerHelper {
         turnEnabled: Boolean,
         turnUrl: String,
         turnUsername: String,
-        turnPassword: String
+        turnPassword: String,
+        resolvedDynamicTurnSpecs: List<IceServerSpec> = emptyList()
     ): List<IceServerSpec> {
         val list = mutableListOf<IceServerSpec>()
         if (stunEnabled) {
@@ -128,15 +178,24 @@ internal object IceServerHelper {
                 }
             }
         }
-        val cleanTurn = turnUrl.trim()
-        if (turnEnabled && cleanTurn.isNotBlank()) {
-            list.add(
-                IceServerSpec(
-                    url = cleanTurn,
-                    username = turnUsername.trim(),
-                    password = turnPassword
-                )
-            )
+        if (turnEnabled) {
+            val cleanTurn = turnUrl.trim()
+            if (isCredentialsEndpointUrl(cleanTurn)) {
+                list.addAll(resolvedDynamicTurnSpecs)
+            } else if (cleanTurn.isNotBlank()) {
+                cleanTurn.split(',', '\n', ';')
+                    .map { it.trim() }
+                    .filter { it.startsWith("turn:") || it.startsWith("turns:") }
+                    .forEach { singleTurn ->
+                        list.add(
+                            IceServerSpec(
+                                url = singleTurn,
+                                username = turnUsername.trim(),
+                                password = turnPassword
+                            )
+                        )
+                    }
+            }
         }
         return list
     }
@@ -254,6 +313,23 @@ class AdwanWebRtcManager @Inject constructor(
     private var prevTimestampMs: Long = 0L
     private var activeCallId: String = ""
 
+    private val iceQueueLock = Any()
+    private val pendingRemoteIceCandidates = mutableListOf<IceCandidate>()
+    @Volatile
+    private var hasRemoteDescription: Boolean = false
+
+    @Volatile
+    private var cachedDynamicTurnUrl: String = ""
+    @Volatile
+    private var cachedDynamicTurnSpecs: List<IceServerSpec> = emptyList()
+
+    private val turnApiClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(4, TimeUnit.SECONDS)
+            .readTimeout(4, TimeUnit.SECONDS)
+            .build()
+    }
+
     private val incomingFileBuffers = mutableMapOf<String, IncomingFileState>()
 
     private data class IncomingFileState(
@@ -338,6 +414,10 @@ class AdwanWebRtcManager @Inject constructor(
         thermalGuardEnabled = enableThermalGuard
         activeRoute = initialRoute
         _connectedOnce.value = false
+        synchronized(iceQueueLock) {
+            hasRemoteDescription = false
+            pendingRemoteIceCandidates.clear()
+        }
         _callStats.value = _callStats.value.copy(
             connectionRoute = initialRoute,
             audioOutputRoute = audioManager.selectedRoute.value
@@ -354,6 +434,8 @@ class AdwanWebRtcManager @Inject constructor(
         val rtcConfig = PeerConnection.RTCConfiguration(iceServers).apply {
             sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
             continualGatheringPolicy = PeerConnection.ContinualGatheringPolicy.GATHER_CONTINUALLY
+            iceTransportsType = PeerConnection.IceTransportsType.ALL
+            tcpCandidatePolicy = PeerConnection.TcpCandidatePolicy.ENABLED
             bundlePolicy = PeerConnection.BundlePolicy.MAXBUNDLE
             rtcpMuxPolicy = PeerConnection.RtcpMuxPolicy.REQUIRE
         }
@@ -442,6 +524,30 @@ class AdwanWebRtcManager @Inject constructor(
         }
     }
 
+    fun refreshDynamicTurnCredentialsAsync(turnUrl: String) {
+        val clean = turnUrl.trim()
+        if (!IceServerHelper.isCredentialsEndpointUrl(clean)) {
+            cachedDynamicTurnUrl = ""
+            cachedDynamicTurnSpecs = emptyList()
+            return
+        }
+        scope.launch {
+            runCatching {
+                val req = Request.Builder().url(clean).get().build()
+                turnApiClient.newCall(req).execute().use { resp ->
+                    if (resp.isSuccessful) {
+                        val body = resp.body?.string().orEmpty()
+                        val parsed = IceServerHelper.parseIceServersJsonArray(body)
+                        if (parsed.isNotEmpty()) {
+                            cachedDynamicTurnUrl = clean
+                            cachedDynamicTurnSpecs = parsed
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     private fun buildIceServers(
         stunEnabled: Boolean,
         stunUrl: String,
@@ -450,13 +556,27 @@ class AdwanWebRtcManager @Inject constructor(
         turnUsername: String,
         turnPassword: String
     ): List<PeerConnection.IceServer> {
+        val dynamic = if (
+            turnEnabled &&
+            IceServerHelper.isCredentialsEndpointUrl(turnUrl) &&
+            cachedDynamicTurnUrl == turnUrl.trim()
+        ) {
+            cachedDynamicTurnSpecs
+        } else {
+            if (turnEnabled && IceServerHelper.isCredentialsEndpointUrl(turnUrl)) {
+                refreshDynamicTurnCredentialsAsync(turnUrl)
+            }
+            emptyList()
+        }
+
         return IceServerHelper.buildIceServerSpecs(
             stunEnabled = stunEnabled,
             stunUrl = stunUrl,
             turnEnabled = turnEnabled,
             turnUrl = turnUrl,
             turnUsername = turnUsername,
-            turnPassword = turnPassword
+            turnPassword = turnPassword,
+            resolvedDynamicTurnSpecs = dynamic
         ).map { spec ->
             PeerConnection.IceServer.builder(spec.url).apply {
                 if (spec.username.isNotBlank()) setUsername(spec.username)
@@ -694,6 +814,16 @@ class AdwanWebRtcManager @Inject constructor(
         }, constraints)
     }
 
+    private fun flushPendingRemoteIceCandidates() {
+        val queued = synchronized(iceQueueLock) {
+            hasRemoteDescription = true
+            if (pendingRemoteIceCandidates.isEmpty()) emptyList()
+            else pendingRemoteIceCandidates.toList().also { pendingRemoteIceCandidates.clear() }
+        }
+        val pc = peerConnection ?: return
+        queued.forEach { pc.addIceCandidate(it) }
+    }
+
     fun handleRemoteSignal(
         envelope: SignalingEnvelope,
         selfUuid: String,
@@ -709,6 +839,7 @@ class AdwanWebRtcManager @Inject constructor(
                 val desc = SessionDescription(SessionDescription.Type.OFFER, optimizeMediaSdp(rawSdp))
                 peerConnection?.setRemoteDescription(object : SdpObserver {
                     override fun onSetSuccess() {
+                        flushPendingRemoteIceCandidates()
                         val constraints = MediaConstraints().apply {
                             mandatory.add(MediaConstraints.KeyValuePair("OfferToReceiveAudio", "true"))
                             mandatory.add(MediaConstraints.KeyValuePair("OfferToReceiveVideo", envelope.isVideoCall.toString()))
@@ -747,14 +878,32 @@ class AdwanWebRtcManager @Inject constructor(
             SignalingType.SDP_ANSWER -> {
                 val rawSdp = envelope.sdp ?: return
                 val desc = SessionDescription(SessionDescription.Type.ANSWER, optimizeMediaSdp(rawSdp))
-                peerConnection?.setRemoteDescription(SimpleSdpObserver(), desc)
+                peerConnection?.setRemoteDescription(object : SdpObserver {
+                    override fun onSetSuccess() {
+                        flushPendingRemoteIceCandidates()
+                    }
+                    override fun onCreateSuccess(p0: SessionDescription?) = Unit
+                    override fun onCreateFailure(p0: String?) = Unit
+                    override fun onSetFailure(p0: String?) = Unit
+                }, desc)
             }
 
             SignalingType.ICE_CANDIDATE -> {
                 val sdp = envelope.iceCandidateSdp ?: return
                 val mid = envelope.iceSdpMid ?: return
                 val idx = envelope.iceSdpMLineIndex ?: return
-                peerConnection?.addIceCandidate(IceCandidate(mid, idx, sdp))
+                val candidate = IceCandidate(mid, idx, sdp)
+                val ready = synchronized(iceQueueLock) {
+                    if (hasRemoteDescription && peerConnection != null) {
+                        true
+                    } else {
+                        pendingRemoteIceCandidates.add(candidate)
+                        false
+                    }
+                }
+                if (ready) {
+                    peerConnection?.addIceCandidate(candidate)
+                }
             }
 
             else -> Unit
@@ -1123,6 +1272,10 @@ class AdwanWebRtcManager @Inject constructor(
 
         audioManager.releaseAudioSession()
         activeCallId = ""
+        synchronized(iceQueueLock) {
+            hasRemoteDescription = false
+            pendingRemoteIceCandidates.clear()
+        }
         _connectedOnce.value = false
         _remoteVideoTrack.value = null
         _localVideoTrackFlow.value = null

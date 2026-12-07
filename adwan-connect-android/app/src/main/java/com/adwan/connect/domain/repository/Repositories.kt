@@ -39,6 +39,7 @@ interface SignalingRepository {
     val isHybridServerConnected: StateFlow<Boolean>
     val activeConnectionRoute: StateFlow<ConnectionRoute>
     val networkChangeEvents: SharedFlow<Unit>
+    fun configureRelay(selfUuid: String, internetRelayEnabled: Boolean)
     fun startLocalServer(port: Int = 8443)
     fun stopLocalServer()
     suspend fun sendSignal(targetIp: String, targetPort: Int, envelope: SignalingEnvelope): Boolean
