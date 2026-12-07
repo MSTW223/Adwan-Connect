@@ -89,19 +89,18 @@
     <string name="notification_screen_sharing_active">Sharing screen with %1$s</string>
 
     <string name="route_lan_label">Route: Local LAN</string>
-    <string name="route_internet_label">Route: Internet (Firebase + STUN)</string>
+    <string name="route_internet_label">Route: Internet (STUN / TURN)</string>
     <string name="route_offline_label">Route: Offline</string>
-    <string name="external_signaling_title">Internet &amp; 4G/5G Signaling (Firebase &amp; TURN)</string>
-    <string name="external_signaling_desc">Firebase Realtime Database relay for calls outside local Wi-Fi, optional Auth API Key/App ID for restricted rules &amp; FCM, plus optional TURN server.</string>
-    <string name="firebase_rtdb_label">Firebase Realtime Database URL</string>
-    <string name="firebase_rtdb_hint">https://adwan-connect-default-rtdb.firebaseio.com</string>
-    <string name="firebase_api_key_label">Firebase Web API Key (For Auth &amp; FCM)</string>
-    <string name="firebase_app_id_label">Firebase App ID (Optional for FCM)</string>
-    <string name="firebase_sender_id_label">Firebase Sender ID (Optional for FCM)</string>
-    <string name="turn_server_label">Optional TURN Server URL</string>
+    <string name="stun_turn_title">STUN &amp; TURN Relay Options</string>
+    <string name="stun_turn_desc">Enable public STUN for P2P NAT traversal and optional TURN relay when strict carrier firewalls block direct connections.</string>
+    <string name="stun_enable_label">Enable STUN Server</string>
+    <string name="stun_server_label">STUN Server URL</string>
+    <string name="stun_server_hint">stun:stun.l.google.com:19302</string>
+    <string name="turn_enable_label">Enable TURN Server</string>
+    <string name="turn_server_label">TURN Server URL</string>
     <string name="turn_server_hint">turn:relay.example.com:3478</string>
     <string name="turn_user_label">TURN Username (Optional)</string>
     <string name="turn_pass_label">TURN Password (Optional)</string>
-    <string name="save_network_settings">Save &amp; Sync Network Settings</string>
-    <string name="saved_network_toast">Network settings saved &amp; Firebase reconnecting…</string>
+    <string name="save_network_settings">Save STUN &amp; TURN Settings</string>
+    <string name="saved_network_toast">STUN &amp; TURN settings saved</string>
 </resources>

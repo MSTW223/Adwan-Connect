@@ -65,6 +65,7 @@ const COPY: Record<
     dir: 'rtl' | 'ltr';
     lanSection: string;
     callBtn: string;
+    audioCallBtn: string;
     chatBtn: string;
     endCall: string;
     messagePlaceholder: string;
@@ -74,7 +75,7 @@ const COPY: Record<
     checkUpdates: string;
     routeLan: string;
     routeInternet: string;
-    firebaseLabel: string;
+    iceLabel: string;
     incomingTitle: string;
     answerBtn: string;
     declineBtn: string;
@@ -83,7 +84,8 @@ const COPY: Record<
   ar: {
     dir: 'rtl',
     lanSection: 'الأجهزة المتاحة على الشبكة المحلية',
-    callBtn: 'اتصال 1080p',
+    callBtn: 'فيديو 1080p',
+    audioCallBtn: 'صوت',
     chatBtn: 'محادثة',
     endCall: 'إنهاء',
     messagePlaceholder: 'رسالة مشفرة P2P...',
@@ -92,8 +94,8 @@ const COPY: Record<
     updateLabel: 'تحديثات التطبيق JSON',
     checkUpdates: 'التحقق من الإصدار',
     routeLan: 'المسار: محلي (LAN)',
-    routeInternet: 'المسار: إنترنت (Firebase + STUN)',
-    firebaseLabel: 'قناة Firebase Realtime و TURN الاختياري',
+    routeInternet: 'المسار: إنترنت (STUN / TURN)',
+    iceLabel: 'خيارات تفعيل STUN و TURN',
     incomingTitle: 'مكالمة فيديو مشفرة واردة',
     answerBtn: 'رد',
     declineBtn: 'رفض',
@@ -101,7 +103,8 @@ const COPY: Record<
   en: {
     dir: 'ltr',
     lanSection: 'Available Devices on Local Network',
-    callBtn: 'Call 1080p',
+    callBtn: 'Video 1080p',
+    audioCallBtn: 'Voice',
     chatBtn: 'Chat',
     endCall: 'End',
     messagePlaceholder: 'Encrypted P2P message...',
@@ -110,8 +113,8 @@ const COPY: Record<
     updateLabel: 'In-App JSON Updater',
     checkUpdates: 'Check for Update',
     routeLan: 'Route: Local LAN',
-    routeInternet: 'Route: Internet (Firebase + STUN)',
-    firebaseLabel: 'Firebase Realtime DB & Optional TURN',
+    routeInternet: 'Route: Internet (STUN / TURN)',
+    iceLabel: 'STUN & TURN Relay Options',
     incomingTitle: 'Incoming Encrypted Video Call',
     answerBtn: 'Answer',
     declineBtn: 'Decline',
@@ -119,7 +122,8 @@ const COPY: Record<
   tr: {
     dir: 'ltr',
     lanSection: 'Yerel Ağdaki Kullanılabilir Cihazlar',
-    callBtn: '1080p Ara',
+    callBtn: '1080p Video',
+    audioCallBtn: 'Sesli',
     chatBtn: 'Sohbet',
     endCall: 'Bitir',
     messagePlaceholder: 'Şifreli P2P mesaj...',
@@ -128,8 +132,8 @@ const COPY: Record<
     updateLabel: 'Uygulama İçi JSON Güncelleme',
     checkUpdates: 'Güncellemeyi Kontrol Et',
     routeLan: 'Yol: Yerel Ağ (LAN)',
-    routeInternet: 'Yol: İnternet (Firebase + STUN)',
-    firebaseLabel: 'Firebase Realtime DB ve İsteğe Bağlı TURN',
+    routeInternet: 'Yol: İnternet (STUN / TURN)',
+    iceLabel: 'STUN ve TURN Seçenekleri',
     incomingTitle: 'Gelen Şifreli Görüntülü Arama',
     answerBtn: 'Yanıtla',
     declineBtn: 'Reddet',
@@ -143,6 +147,7 @@ export function MobilePreview() {
   const [selectedPeer, setSelectedPeer] = useState<LanPeerMock>(LAN_PEERS[0]);
   const [micMuted, setMicMuted] = useState(false);
   const [camOff, setCamOff] = useState(false);
+  const [isVideoMode, setIsVideoMode] = useState(true);
   const [audioOut, setAudioOut] = useState<SimAudioOut>('speaker');
   const [screenSharing, setScreenSharing] = useState(false);
   const [thermalStep, setThermalStep] = useState<0 | 1 | 2>(0);
@@ -289,7 +294,7 @@ export function MobilePreview() {
                     : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
                 }`}
               >
-                4G/5G (Firebase + STUN)
+                Internet (STUN / TURN)
               </button>
             </div>
           </div>
@@ -384,7 +389,7 @@ export function MobilePreview() {
                       <div className="text-[11px] text-slate-400 font-mono">
                         {routeMode === 'lan'
                           ? 'Ktor WS :8443 · NSD + UDP :45678'
-                          : 'Firebase RTDB SSE · Google & Cloudflare STUN'}
+                          : 'Google & Cloudflare STUN · Optional TURN'}
                       </div>
                     </div>
                   </div>
@@ -415,12 +420,29 @@ export function MobilePreview() {
                           type="button"
                           onClick={() => {
                             setSelectedPeer(peer);
+                            setIsVideoMode(true);
+                            setCamOff(false);
+                            setAudioOut('speaker');
                             setScreen('call');
                           }}
                           className="flex-1 inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium transition-colors"
                         >
                           <Video className="w-3.5 h-3.5" />
                           {t.callBtn}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedPeer(peer);
+                            setIsVideoMode(false);
+                            setCamOff(true);
+                            setAudioOut('earpiece');
+                            setScreen('call');
+                          }}
+                          className="inline-flex items-center justify-center gap-1 py-2 px-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium transition-colors"
+                        >
+                          <Phone className="w-3.5 h-3.5" />
+                          {t.audioCallBtn}
                         </button>
                         <button
                           type="button"
@@ -495,7 +517,12 @@ export function MobilePreview() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => setScreen('call')}
+                  onClick={() => {
+                    setIsVideoMode(true);
+                    setCamOff(false);
+                    setAudioOut('speaker');
+                    setScreen('call');
+                  }}
                   className="flex flex-col items-center gap-1.5 text-xs text-emerald-300"
                 >
                   <span className="w-14 h-14 rounded-full bg-emerald-500 hover:bg-emerald-400 text-slate-950 flex items-center justify-center">
@@ -533,12 +560,16 @@ export function MobilePreview() {
 
               <div className="text-center space-y-1 my-auto">
                 <div className="text-xs font-mono text-blue-300">
-                  {screenSharing ? 'MediaProjection Screen Share Active' : 'Full HD WebRTC Stream'}
+                  {screenSharing
+                    ? 'MediaProjection Screen Share Active'
+                    : isVideoMode
+                      ? 'Full HD Video · External Speaker'
+                      : 'Encrypted Voice Call · Regular Earpiece'}
                 </div>
                 <div className="text-sm text-slate-300">
                   {routeMode === 'lan'
                     ? `${selectedPeer.ip}:8443 · DTLS-SRTP`
-                    : 'Firebase RTDB · ICE STUN/TURN · DTLS-SRTP'}
+                    : 'ICE STUN/TURN · DTLS-SRTP'}
                 </div>
               </div>
 
@@ -717,12 +748,12 @@ export function MobilePreview() {
                 </div>
 
                 <div className="p-4 rounded-xl bg-slate-900 border border-slate-800 space-y-2">
-                  <div className="text-xs font-medium text-slate-300">{t.firebaseLabel}</div>
-                  <div className="text-[11px] font-mono text-blue-300 break-all">
-                    https://adwan-connect-default-rtdb.firebaseio.com
+                  <div className="text-xs font-medium text-slate-300">{t.iceLabel}</div>
+                  <div className="text-[11px] font-mono text-emerald-400">
+                    STUN: ON · stun:stun.l.google.com:19302
                   </div>
                   <div className="text-[11px] font-mono text-slate-400">
-                    STUN: stun.l.google.com · stun.cloudflare.com · Optional TURN
+                    TURN: OFF (Toggleable in Settings)
                   </div>
                 </div>
 
@@ -744,7 +775,7 @@ export function MobilePreview() {
                   </button>
                   {updateChecked && (
                     <div className="text-[11px] font-mono text-emerald-400">
-                      v1.1.0 (101) · GitHub Releases SHA-256 + Cert Verified
+                      v1.1.1 (102) · GitHub Releases SHA-256 + Cert Verified
                     </div>
                   )}
                 </div>

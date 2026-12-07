@@ -50,7 +50,6 @@ import androidx.compose.ui.unit.dp
 import com.adwan.connect.BuildConfig
 import com.adwan.connect.R
 import com.adwan.connect.domain.model.AppUpdateInfo
-import com.adwan.connect.domain.model.FirebaseStatus
 import com.adwan.connect.domain.model.VideoResolutionPreset
 import com.adwan.connect.domain.repository.UpdateDownloadState
 
@@ -61,14 +60,12 @@ fun SettingsScreen(
     thermalGuardEnabled: Boolean,
     ringingTimeoutSec: Int,
     fingerprint: String,
-    firebaseRtdbUrl: String,
-    firebaseApiKey: String,
-    firebaseAppId: String,
-    firebaseSenderId: String,
+    stunEnabled: Boolean,
+    stunUrl: String,
+    turnEnabled: Boolean,
     turnUrl: String,
     turnUsername: String,
     turnPassword: String,
-    firebaseStatus: FirebaseStatus,
     availableUpdate: AppUpdateInfo?,
     updateCheckError: String?,
     updateDownloadState: UpdateDownloadState?,
@@ -78,17 +75,16 @@ fun SettingsScreen(
     onVideoPresetChanged: (VideoResolutionPreset) -> Unit,
     onThermalGuardChanged: (Boolean) -> Unit,
     onRingingTimeoutChanged: (Int) -> Unit,
-    onSaveExternalNetwork: (String, String, String, String, String, String, String) -> Unit,
+    onSaveIceSettings: (Boolean, String, Boolean, String, String, String) -> Unit,
     onCheckUpdates: () -> Unit,
     onDownloadUpdate: (AppUpdateInfo) -> Unit,
     onDismissUpdate: () -> Unit
 ) {
     val context = LocalContext.current
     var checkedOnce by remember { mutableStateOf(false) }
-    var rtdbDraft by remember(firebaseRtdbUrl) { mutableStateOf(firebaseRtdbUrl) }
-    var apiKeyDraft by remember(firebaseApiKey) { mutableStateOf(firebaseApiKey) }
-    var appIdDraft by remember(firebaseAppId) { mutableStateOf(firebaseAppId) }
-    var senderIdDraft by remember(firebaseSenderId) { mutableStateOf(firebaseSenderId) }
+    var stunEnabledDraft by remember(stunEnabled) { mutableStateOf(stunEnabled) }
+    var stunUrlDraft by remember(stunUrl) { mutableStateOf(stunUrl) }
+    var turnEnabledDraft by remember(turnEnabled) { mutableStateOf(turnEnabled) }
     var turnUrlDraft by remember(turnUrl) { mutableStateOf(turnUrl) }
     var turnUserDraft by remember(turnUsername) { mutableStateOf(turnUsername) }
     var turnPassDraft by remember(turnPassword) { mutableStateOf(turnPassword) }
@@ -229,126 +225,145 @@ fun SettingsScreen(
                 }
             }
 
-            SettingsSectionCard(title = stringResource(R.string.external_signaling_title)) {
+            SettingsSectionCard(title = stringResource(R.string.stun_turn_title)) {
                 Text(
-                    text = stringResource(R.string.external_signaling_desc),
+                    text = stringResource(R.string.stun_turn_desc),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
                     text = buildString {
-                        append("RTDB: ").append(if (firebaseStatus.rtdbConnected) "Connected" else "Disconnected")
-                        append(" · Auth: ").append(if (firebaseStatus.isAuthenticated) "OK" else "None")
-                        append(" · FCM: ").append(if (firebaseStatus.hasFcmToken) "Ready" else "Unset")
+                        append("ICE: STUN ").append(if (stunEnabledDraft) "ON" else "OFF")
+                        append(" · TURN ").append(
+                            if (turnEnabledDraft && turnUrlDraft.isNotBlank()) "ON"
+                            else if (turnEnabledDraft) "ON (URL empty)"
+                            else "OFF"
+                        )
                     },
                     style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Monospace),
-                    color = if (firebaseStatus.rtdbConnected) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.primary
+                    color = if (stunEnabledDraft || (turnEnabledDraft && turnUrlDraft.isNotBlank())) {
+                        MaterialTheme.colorScheme.secondary
+                    } else {
+                        MaterialTheme.colorScheme.primary
+                    }
                 )
-                firebaseStatus.lastError?.let { err ->
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = err,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.error
-                    )
-                }
                 Spacer(modifier = Modifier.height(10.dp))
-                OutlinedTextField(
-                    value = rtdbDraft,
-                    onValueChange = {
-                        rtdbDraft = it
-                        networkSavedNotice = false
-                    },
-                    label = { Text(stringResource(R.string.firebase_rtdb_label)) },
-                    placeholder = { Text(stringResource(R.string.firebase_rtdb_hint)) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                OutlinedTextField(
-                    value = apiKeyDraft,
-                    onValueChange = {
-                        apiKeyDraft = it
-                        networkSavedNotice = false
-                    },
-                    label = { Text(stringResource(R.string.firebase_api_key_label)) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Spacer(modifier = Modifier.height(8.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    OutlinedTextField(
-                        value = appIdDraft,
-                        onValueChange = {
-                            appIdDraft = it
-                            networkSavedNotice = false
-                        },
-                        label = { Text(stringResource(R.string.firebase_app_id_label)) },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f)
+                    Text(
+                        text = stringResource(R.string.stun_enable_label),
+                        style = MaterialTheme.typography.bodyLarge,
+                        modifier = Modifier.weight(1f).padding(end = 12.dp)
                     )
-                    OutlinedTextField(
-                        value = senderIdDraft,
-                        onValueChange = {
-                            senderIdDraft = it
-                            networkSavedNotice = false
-                        },
-                        label = { Text(stringResource(R.string.firebase_sender_id_label)) },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f)
+                    Switch(
+                        checked = stunEnabledDraft,
+                        onCheckedChange = { enabled ->
+                            stunEnabledDraft = enabled
+                            onSaveIceSettings(
+                                enabled,
+                                stunUrlDraft,
+                                turnEnabledDraft,
+                                turnUrlDraft,
+                                turnUserDraft,
+                                turnPassDraft
+                            )
+                            networkSavedNotice = true
+                        }
                     )
                 }
-                Spacer(modifier = Modifier.height(8.dp))
-                OutlinedTextField(
-                    value = turnUrlDraft,
-                    onValueChange = {
-                        turnUrlDraft = it
-                        networkSavedNotice = false
-                    },
-                    label = { Text(stringResource(R.string.turn_server_label)) },
-                    placeholder = { Text(stringResource(R.string.turn_server_hint)) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Spacer(modifier = Modifier.height(8.dp))
+                if (stunEnabledDraft) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = stunUrlDraft,
+                        onValueChange = {
+                            stunUrlDraft = it
+                            networkSavedNotice = false
+                        },
+                        label = { Text(stringResource(R.string.stun_server_label)) },
+                        placeholder = { Text(stringResource(R.string.stun_server_hint)) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                Spacer(modifier = Modifier.height(12.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
+                    Text(
+                        text = stringResource(R.string.turn_enable_label),
+                        style = MaterialTheme.typography.bodyLarge,
+                        modifier = Modifier.weight(1f).padding(end = 12.dp)
+                    )
+                    Switch(
+                        checked = turnEnabledDraft,
+                        onCheckedChange = { enabled ->
+                            turnEnabledDraft = enabled
+                            onSaveIceSettings(
+                                stunEnabledDraft,
+                                stunUrlDraft,
+                                enabled,
+                                turnUrlDraft,
+                                turnUserDraft,
+                                turnPassDraft
+                            )
+                            networkSavedNotice = true
+                        }
+                    )
+                }
+                if (turnEnabledDraft) {
+                    Spacer(modifier = Modifier.height(8.dp))
                     OutlinedTextField(
-                        value = turnUserDraft,
+                        value = turnUrlDraft,
                         onValueChange = {
-                            turnUserDraft = it
+                            turnUrlDraft = it
                             networkSavedNotice = false
                         },
-                        label = { Text(stringResource(R.string.turn_user_label)) },
+                        label = { Text(stringResource(R.string.turn_server_label)) },
+                        placeholder = { Text(stringResource(R.string.turn_server_hint)) },
                         singleLine = true,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.fillMaxWidth()
                     )
-                    OutlinedTextField(
-                        value = turnPassDraft,
-                        onValueChange = {
-                            turnPassDraft = it
-                            networkSavedNotice = false
-                        },
-                        label = { Text(stringResource(R.string.turn_pass_label)) },
-                        visualTransformation = PasswordVisualTransformation(),
-                        singleLine = true,
-                        modifier = Modifier.weight(1f)
-                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = turnUserDraft,
+                            onValueChange = {
+                                turnUserDraft = it
+                                networkSavedNotice = false
+                            },
+                            label = { Text(stringResource(R.string.turn_user_label)) },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedTextField(
+                            value = turnPassDraft,
+                            onValueChange = {
+                                turnPassDraft = it
+                                networkSavedNotice = false
+                            },
+                            label = { Text(stringResource(R.string.turn_pass_label)) },
+                            visualTransformation = PasswordVisualTransformation(),
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
                 }
                 Spacer(modifier = Modifier.height(10.dp))
                 Button(
                     onClick = {
-                        onSaveExternalNetwork(
-                            rtdbDraft,
-                            apiKeyDraft,
-                            appIdDraft,
-                            senderIdDraft,
+                        onSaveIceSettings(
+                            stunEnabledDraft,
+                            stunUrlDraft,
+                            turnEnabledDraft,
                             turnUrlDraft,
                             turnUserDraft,
                             turnPassDraft

@@ -21,7 +21,6 @@ import com.adwan.connect.domain.model.ChatMessage
 import com.adwan.connect.domain.model.ConnectionRoute
 import com.adwan.connect.domain.model.Contact
 import com.adwan.connect.domain.model.FileTransferProgress
-import com.adwan.connect.domain.model.FirebaseStatus
 import com.adwan.connect.domain.model.IncomingCallInvitation
 import com.adwan.connect.domain.model.LocalPeer
 import com.adwan.connect.domain.model.MessageType
@@ -104,17 +103,14 @@ class MainViewModel @Inject constructor(
     private val _ringingTimeoutSec = MutableStateFlow(keyManager.getRingingTimeoutSec())
     val ringingTimeoutSec: StateFlow<Int> = _ringingTimeoutSec.asStateFlow()
 
-    private val _firebaseRtdbUrl = MutableStateFlow(keyManager.getFirebaseRtdbUrl())
-    val firebaseRtdbUrl: StateFlow<String> = _firebaseRtdbUrl.asStateFlow()
+    private val _stunEnabled = MutableStateFlow(keyManager.isStunEnabled())
+    val stunEnabled: StateFlow<Boolean> = _stunEnabled.asStateFlow()
 
-    private val _firebaseApiKey = MutableStateFlow(keyManager.getFirebaseApiKey())
-    val firebaseApiKey: StateFlow<String> = _firebaseApiKey.asStateFlow()
+    private val _stunUrl = MutableStateFlow(keyManager.getStunUrl())
+    val stunUrl: StateFlow<String> = _stunUrl.asStateFlow()
 
-    private val _firebaseAppId = MutableStateFlow(keyManager.getFirebaseAppId())
-    val firebaseAppId: StateFlow<String> = _firebaseAppId.asStateFlow()
-
-    private val _firebaseSenderId = MutableStateFlow(keyManager.getFirebaseSenderId())
-    val firebaseSenderId: StateFlow<String> = _firebaseSenderId.asStateFlow()
+    private val _turnEnabled = MutableStateFlow(keyManager.isTurnEnabled())
+    val turnEnabled: StateFlow<Boolean> = _turnEnabled.asStateFlow()
 
     private val _turnUrl = MutableStateFlow(keyManager.getTurnUrl())
     val turnUrl: StateFlow<String> = _turnUrl.asStateFlow()
@@ -144,7 +140,6 @@ class MainViewModel @Inject constructor(
     val discoveredPeers: StateFlow<List<LocalPeer>> = discoveryRepository.discoveredPeers
     val localIp: StateFlow<String> = discoveryRepository.localIpAddress
     val connectionRoute: StateFlow<ConnectionRoute> = signalingRepository.activeConnectionRoute
-    val firebaseStatus: StateFlow<FirebaseStatus> = signalingRepository.firebaseStatus
 
     val contacts: StateFlow<List<Contact>> = contactRepository.observeContacts()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -236,7 +231,8 @@ class MainViewModel @Inject constructor(
                         lifecycleState = CallLifecycleState.CONNECTED,
                         connectedAtMs = current.connectedAtMs ?: System.currentTimeMillis()
                     )
-                    telecomController.markCallActive(current.callId)
+                    telecomController.markCallActive(current.callId, audioOutputRoute.value)
+                    webRtcManager.reapplyAudioRoute()
                 }
             }
         }
@@ -362,14 +358,6 @@ class MainViewModel @Inject constructor(
         keyManager.setDisplayName(name)
         _displayName.value = name.trim()
         discoveryRepository.updateBroadcastIdentity(name.trim())
-        viewModelScope.launch {
-            signalingRepository.registerDevicePresence(
-                selfUuid = selfUuid,
-                displayName = name.trim(),
-                localIp = localIp.value,
-                fcmToken = keyManager.getFcmToken().ifBlank { null }
-            )
-        }
     }
 
     fun savePeerAsContact(peer: LocalPeer) {
@@ -405,12 +393,6 @@ class MainViewModel @Inject constructor(
 
     fun handleScannedQr(rawQr: String): QrConnectPayload? {
         val payload = qrCodecManager.decodeFromRawQr(rawQr) ?: return null
-        val sharedRtdb = payload.rtdbUrl?.trim()
-        if (!sharedRtdb.isNullOrBlank() && _firebaseRtdbUrl.value.isBlank()) {
-            keyManager.setFirebaseRtdbUrl(sharedRtdb)
-            _firebaseRtdbUrl.value = sharedRtdb
-            signalingRepository.reloadFirebaseSignaling()
-        }
         viewModelScope.launch {
             contactRepository.upsertContact(
                 Contact(
@@ -433,8 +415,7 @@ class MainViewModel @Inject constructor(
                 name = _displayName.value,
                 ip = localIp.value,
                 port = LocalSignalingService.LOCAL_WS_PORT,
-                fp = selfFingerprint,
-                rtdbUrl = _firebaseRtdbUrl.value.ifBlank { null }
+                fp = selfFingerprint
             )
         )
         return qrCodecManager.generateQrBitmap(deepLink, 512)
@@ -479,7 +460,7 @@ class MainViewModel @Inject constructor(
                 )
             )
             if (!sent) {
-                _callNoticeMessage.value = "Unable to reach ${peerName} over LAN or Firebase"
+                _callNoticeMessage.value = "Unable to reach ${peerName} on network"
                 endActiveCall(sendSignal = false)
                 return@launch
             }
@@ -512,6 +493,9 @@ class MainViewModel @Inject constructor(
             enableThermalGuard = _thermalGuardEnabled.value,
             isVideoCall = session.isVideoCall,
             isCaller = true,
+            stunEnabled = _stunEnabled.value,
+            stunUrl = _stunUrl.value,
+            turnEnabled = _turnEnabled.value,
             turnUrl = _turnUrl.value,
             turnUsername = _turnUsername.value,
             turnPassword = _turnPassword.value,
@@ -527,7 +511,6 @@ class MainViewModel @Inject constructor(
         if (_activeCall.value != null) return
         incomingCallCoordinator.requestAnswer()
         IncomingCallSessionState.hasOngoingCall = true
-        telecomController.markCallActive(invitation.callId)
 
         val session = ActiveCallSession(
             callId = invitation.callId,
@@ -555,6 +538,9 @@ class MainViewModel @Inject constructor(
             enableThermalGuard = _thermalGuardEnabled.value,
             isVideoCall = invitation.isVideoCall,
             isCaller = false,
+            stunEnabled = _stunEnabled.value,
+            stunUrl = _stunUrl.value,
+            turnEnabled = _turnEnabled.value,
             turnUrl = _turnUrl.value,
             turnUsername = _turnUsername.value,
             turnPassword = _turnPassword.value,
@@ -564,6 +550,9 @@ class MainViewModel @Inject constructor(
                 signalingRepository.sendSignal(invitation.peerIp, invitation.peerPort, signal)
             }
         }
+
+        telecomController.markCallActive(invitation.callId, audioOutputRoute.value)
+        webRtcManager.reapplyAudioRoute()
 
         // Notify caller that callee answered so caller launches offer/audio stream
         sendReplySignal(
@@ -666,11 +655,20 @@ class MainViewModel @Inject constructor(
         _activeCall.value = current.copy(isCameraEnabled = next)
     }
 
-    fun toggleSpeakerphone() = webRtcManager.toggleSpeakerphone()
+    fun toggleSpeakerphone() {
+        val next = webRtcManager.toggleSpeakerphone()
+        _activeCall.value?.let { telecomController.syncAudioRoute(it.callId, next) }
+    }
 
-    fun selectAudioOutputRoute(route: AudioOutputRoute) = webRtcManager.selectAudioOutputRoute(route)
+    fun selectAudioOutputRoute(route: AudioOutputRoute) {
+        webRtcManager.selectAudioOutputRoute(route)
+        _activeCall.value?.let { telecomController.syncAudioRoute(it.callId, route) }
+    }
 
-    fun cycleAudioRoute() = webRtcManager.cycleAudioRoute()
+    fun cycleAudioRoute() {
+        val next = webRtcManager.cycleAudioRoute()
+        _activeCall.value?.let { telecomController.syncAudioRoute(it.callId, next) }
+    }
 
     fun flipCamera() = webRtcManager.switchCamera()
 
@@ -781,47 +779,31 @@ class MainViewModel @Inject constructor(
         _darkMode.value = enabled
     }
 
-    fun saveExternalNetworkSettings(
-        rtdbUrl: String,
-        firebaseApiKey: String,
-        firebaseAppId: String,
-        firebaseSenderId: String,
+    fun saveIceServerSettings(
+        stunEnabled: Boolean,
+        stunUrl: String,
+        turnEnabled: Boolean,
         turnUrl: String,
         turnUsername: String,
         turnPassword: String
     ) {
-        val cleanRtdb = rtdbUrl.trim().trimEnd('/')
-        val cleanApiKey = firebaseApiKey.trim()
-        val cleanAppId = firebaseAppId.trim()
-        val cleanSenderId = firebaseSenderId.trim()
+        val cleanStun = stunUrl.trim().ifBlank { SecurityKeyManager.DEFAULT_STUN_URL }
         val cleanTurn = turnUrl.trim()
         val cleanUser = turnUsername.trim()
 
-        keyManager.setFirebaseRtdbUrl(cleanRtdb)
-        keyManager.setFirebaseApiKey(cleanApiKey)
-        keyManager.setFirebaseAppId(cleanAppId)
-        keyManager.setFirebaseSenderId(cleanSenderId)
+        keyManager.setStunEnabled(stunEnabled)
+        keyManager.setStunUrl(cleanStun)
+        keyManager.setTurnEnabled(turnEnabled)
         keyManager.setTurnUrl(cleanTurn)
         keyManager.setTurnUsername(cleanUser)
         keyManager.setTurnPassword(turnPassword)
 
-        _firebaseRtdbUrl.value = cleanRtdb
-        _firebaseApiKey.value = cleanApiKey
-        _firebaseAppId.value = cleanAppId
-        _firebaseSenderId.value = cleanSenderId
+        _stunEnabled.value = stunEnabled
+        _stunUrl.value = cleanStun
+        _turnEnabled.value = turnEnabled
         _turnUrl.value = cleanTurn
         _turnUsername.value = cleanUser
         _turnPassword.value = turnPassword
-
-        signalingRepository.reloadFirebaseSignaling()
-        viewModelScope.launch {
-            signalingRepository.registerDevicePresence(
-                selfUuid = selfUuid,
-                displayName = _displayName.value,
-                localIp = localIp.value,
-                fcmToken = keyManager.getFcmToken().ifBlank { null }
-            )
-        }
     }
 
     fun checkForUpdates() {

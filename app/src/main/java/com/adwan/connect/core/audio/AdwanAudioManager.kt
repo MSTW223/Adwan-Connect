@@ -17,9 +17,27 @@ import kotlinx.coroutines.flow.asStateFlow
 import javax.inject.Inject
 import javax.inject.Singleton
 
+internal object AudioRoutePolicy {
+    fun resolveInitialRoute(
+        isVideoCall: Boolean,
+        hasBluetoothHeadset: Boolean,
+        hasWiredHeadset: Boolean
+    ): AudioOutputRoute {
+        return when {
+            hasBluetoothHeadset -> AudioOutputRoute.BLUETOOTH
+            hasWiredHeadset -> AudioOutputRoute.WIRED_HEADSET
+            isVideoCall -> AudioOutputRoute.SPEAKER
+            else -> AudioOutputRoute.EARPIECE
+        }
+    }
+}
+
 /**
  * Manages VoIP AudioManager state, AudioFocus, STREAM_VOICE_CALL level calibration,
  * and modern (API 31+) / legacy (< API 31) Earpiece, Loudspeaker, Wired, and Bluetooth routing.
+ *
+ * Video calls default to the external loudspeaker (SPEAKER), while voice-only calls
+ * default to the regular earpiece (EARPIECE), unless a Bluetooth/wired headset is connected.
  */
 @Singleton
 class AdwanAudioManager @Inject constructor(
@@ -43,19 +61,34 @@ class AdwanAudioManager @Inject constructor(
     private var focusRequest: AudioFocusRequest? = null
     private var bluetoothScoActive = false
     private var deviceCallbackRegistered = false
+    private var lastAppliedRoute: AudioOutputRoute = AudioOutputRoute.EARPIECE
+    private var userOverrodeRoute = false
+
+    private val reassertAudioStateRunnable = Runnable {
+        if (!activeSessionStarted) return@Runnable
+        runCatching {
+            audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
+            audioManager.isMicrophoneMute = false
+        }
+        ensureUsableVoiceCallVolume()
+        applyPlatformRoute(lastAppliedRoute)
+    }
 
     private val audioDeviceCallback = object : AudioDeviceCallback() {
         override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) {
             refreshAvailableRoutes()
             if (activeSessionStarted && hasBluetoothDevice()) {
-                selectRoute(AudioOutputRoute.BLUETOOTH)
+                selectRouteInternal(AudioOutputRoute.BLUETOOTH, isManual = false)
             }
         }
 
         override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) {
             refreshAvailableRoutes()
             if (activeSessionStarted && _selectedRoute.value == AudioOutputRoute.BLUETOOTH && !hasBluetoothDevice()) {
-                selectRoute(if (hasWiredHeadset()) AudioOutputRoute.WIRED_HEADSET else AudioOutputRoute.EARPIECE)
+                selectRouteInternal(
+                    if (hasWiredHeadset()) AudioOutputRoute.WIRED_HEADSET else AudioOutputRoute.EARPIECE,
+                    isManual = false
+                )
             }
         }
     }
@@ -64,7 +97,11 @@ class AdwanAudioManager @Inject constructor(
         when (focusChange) {
             AudioManager.AUDIOFOCUS_GAIN -> {
                 if (activeSessionStarted) {
-                    runCatching { audioManager.mode = AudioManager.MODE_IN_COMMUNICATION }
+                    runCatching {
+                        audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
+                        audioManager.isMicrophoneMute = false
+                    }
+                    applyPlatformRoute(lastAppliedRoute)
                 }
             }
         }
@@ -73,9 +110,18 @@ class AdwanAudioManager @Inject constructor(
     fun startCallAudioSession(preferSpeakerInitially: Boolean) {
         if (activeSessionStarted) {
             refreshAvailableRoutes()
+            if (!userOverrodeRoute) {
+                val desired = AudioRoutePolicy.resolveInitialRoute(
+                    isVideoCall = preferSpeakerInitially,
+                    hasBluetoothHeadset = hasBluetoothDevice(),
+                    hasWiredHeadset = hasWiredHeadset()
+                )
+                selectRouteInternal(desired, isManual = false)
+            }
             return
         }
         activeSessionStarted = true
+        userOverrodeRoute = false
 
         savedAudioMode = audioManager.mode
         @Suppress("DEPRECATION")
@@ -99,19 +145,41 @@ class AdwanAudioManager @Inject constructor(
         ensureUsableVoiceCallVolume()
         refreshAvailableRoutes()
 
-        val initialRoute = when {
-            hasBluetoothDevice() -> AudioOutputRoute.BLUETOOTH
-            hasWiredHeadset() -> AudioOutputRoute.WIRED_HEADSET
-            preferSpeakerInitially -> AudioOutputRoute.SPEAKER
-            else -> AudioOutputRoute.EARPIECE
-        }
-        selectRoute(initialRoute)
+        val initialRoute = AudioRoutePolicy.resolveInitialRoute(
+            isVideoCall = preferSpeakerInitially,
+            hasBluetoothHeadset = hasBluetoothDevice(),
+            hasWiredHeadset = hasWiredHeadset()
+        )
+        selectRouteInternal(initialRoute, isManual = false)
+
+        // Telecom Connection.setActive() asynchronously tweaks OS audio routing; re-assert twice
+        mainHandler.removeCallbacks(reassertAudioStateRunnable)
+        mainHandler.postDelayed(reassertAudioStateRunnable, 250L)
+        mainHandler.postDelayed(reassertAudioStateRunnable, 900L)
     }
 
     fun selectRoute(route: AudioOutputRoute) {
-        if (!activeSessionStarted) return
-        _selectedRoute.value = route
+        selectRouteInternal(route, isManual = true)
+    }
 
+    fun reapplyActiveRoute() {
+        if (!activeSessionStarted) return
+        mainHandler.removeCallbacks(reassertAudioStateRunnable)
+        mainHandler.post(reassertAudioStateRunnable)
+        mainHandler.postDelayed(reassertAudioStateRunnable, 250L)
+    }
+
+    private fun selectRouteInternal(route: AudioOutputRoute, isManual: Boolean) {
+        if (!activeSessionStarted) return
+        if (isManual) {
+            userOverrodeRoute = true
+        }
+        lastAppliedRoute = route
+        _selectedRoute.value = route
+        applyPlatformRoute(route)
+    }
+
+    private fun applyPlatformRoute(route: AudioOutputRoute) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             applyModernCommunicationDevice(route)
         } else {
@@ -153,6 +221,7 @@ class AdwanAudioManager @Inject constructor(
     fun releaseAudioSession() {
         if (!activeSessionStarted) return
         activeSessionStarted = false
+        mainHandler.removeCallbacks(reassertAudioStateRunnable)
 
         if (deviceCallbackRegistered) {
             runCatching { audioManager.unregisterAudioDeviceCallback(audioDeviceCallback) }
@@ -202,16 +271,16 @@ class AdwanAudioManager @Inject constructor(
     }
 
     /**
-     * Raises STREAM_VOICE_CALL only if it starts critically low (< 65% of max) so normal
-     * telephone conversations are audible right away without clipping or forcing 100% override.
+     * Raises STREAM_VOICE_CALL when below 80% of max so conversation is clearly audible
+     * without hardware clipping.
      */
     private fun ensureUsableVoiceCallVolume() {
         runCatching {
             val maxVol = audioManager.getStreamMaxVolume(AudioManager.STREAM_VOICE_CALL)
             val currentVol = audioManager.getStreamVolume(AudioManager.STREAM_VOICE_CALL)
-            val floor = (maxVol * 0.65f).toInt().coerceAtLeast(1)
+            val floor = (maxVol * 0.80f).toInt().coerceAtLeast(1)
             if (currentVol < floor) {
-                val target = ((maxVol * 3) / 4).coerceIn(floor, maxVol)
+                val target = (maxVol * 0.90f).toInt().coerceIn(floor, maxVol)
                 audioManager.setStreamVolume(AudioManager.STREAM_VOICE_CALL, target, 0)
             }
         }
@@ -219,6 +288,10 @@ class AdwanAudioManager @Inject constructor(
 
     private fun applyModernCommunicationDevice(route: AudioOutputRoute) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+        if (route == AudioOutputRoute.EARPIECE || route == AudioOutputRoute.WIRED_HEADSET) {
+            @Suppress("DEPRECATION")
+            runCatching { audioManager.isSpeakerphoneOn = false }
+        }
         val devices = runCatching { audioManager.availableCommunicationDevices }.getOrDefault(emptyList())
         val targetTypes = when (route) {
             AudioOutputRoute.BLUETOOTH -> listOf(
@@ -236,11 +309,16 @@ class AdwanAudioManager @Inject constructor(
         val matched = targetTypes.firstNotNullOfOrNull { type ->
             devices.firstOrNull { it.type == type }
         }
-        if (matched != null) {
-            runCatching { audioManager.setCommunicationDevice(matched) }
-        } else if (route == AudioOutputRoute.SPEAKER) {
-            @Suppress("DEPRECATION")
-            runCatching { audioManager.isSpeakerphoneOn = true }
+        val applied = if (matched != null) {
+            runCatching { audioManager.setCommunicationDevice(matched) }.getOrDefault(false)
+        } else {
+            if (route == AudioOutputRoute.EARPIECE) {
+                runCatching { audioManager.clearCommunicationDevice() }
+            }
+            false
+        }
+        if (!applied) {
+            applyLegacyAudioRoute(route)
         }
     }
 
@@ -289,7 +367,6 @@ class AdwanAudioManager @Inject constructor(
         val outputs = runCatching { audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS) }.getOrDefault(emptyArray())
         return outputs.any {
             it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
-                it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
                 it.type == AudioDeviceInfo.TYPE_BLE_HEADSET
         }
     }

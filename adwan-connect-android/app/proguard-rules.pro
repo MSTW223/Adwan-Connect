@@ -53,10 +53,6 @@
     *** Companion;
 }
 
--keep class com.google.firebase.** { *; }
--dontwarn com.google.firebase.**
--dontwarn com.google.android.gms.tasks.**
-
 -keep class dagger.hilt.** { *; }
 -keep class javax.inject.** { *; }
 -dontwarn dagger.hilt.**

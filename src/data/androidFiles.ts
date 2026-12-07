@@ -8,8 +8,6 @@ import gitignoreFile from '../../adwan-connect-android/.gitignore?raw';
 import githubWorkflow from '../../adwan-connect-android/.github/workflows/build-apk.yml?raw';
 import signingGuide from '../../adwan-connect-android/SIGNING_AND_RELEASE.md?raw';
 import updateJsonManifest from '../../adwan-connect-android/update.json?raw';
-import firebaseDatabaseRules from '../../adwan-connect-android/firebase/database.rules.json?raw';
-import firebaseFunctionsIndex from '../../adwan-connect-android/firebase/functions/index.js?raw';
 
 import androidManifest from '../../adwan-connect-android/app/src/main/AndroidManifest.xml?raw';
 import filePathsXml from '../../adwan-connect-android/app/src/main/res/xml/file_paths.xml?raw';
@@ -37,15 +35,11 @@ import adwanDatabaseKt from '../../adwan-connect-android/app/src/main/java/com/a
 import contactRepositoryImplKt from '../../adwan-connect-android/app/src/main/java/com/adwan/connect/data/repository/ContactRepositoryImpl.kt?raw';
 import lanDiscoveryEngineKt from '../../adwan-connect-android/app/src/main/java/com/adwan/connect/data/network/LanDiscoveryEngine.kt?raw';
 import localSignalingServerKt from '../../adwan-connect-android/app/src/main/java/com/adwan/connect/data/network/LocalSignalingServer.kt?raw';
-import firebaseSignalingClientKt from '../../adwan-connect-android/app/src/main/java/com/adwan/connect/data/network/FirebaseRealtimeSignalingClient.kt?raw';
-import firebaseAuthAndFcmManagerKt from '../../adwan-connect-android/app/src/main/java/com/adwan/connect/data/network/FirebaseAuthAndFcmManager.kt?raw';
 import adwanAudioManagerKt from '../../adwan-connect-android/app/src/main/java/com/adwan/connect/core/audio/AdwanAudioManager.kt?raw';
 import adwanWebRtcManagerKt from '../../adwan-connect-android/app/src/main/java/com/adwan/connect/core/webrtc/AdwanWebRtcManager.kt?raw';
 import qrCodecManagerKt from '../../adwan-connect-android/app/src/main/java/com/adwan/connect/core/qr/QrCodecManager.kt?raw';
 import appUpdateManagerKt from '../../adwan-connect-android/app/src/main/java/com/adwan/connect/core/updater/AppUpdateManager.kt?raw';
 import adwanConnectionServiceKt from '../../adwan-connect-android/app/src/main/java/com/adwan/connect/service/AdwanConnectionService.kt?raw';
-import adwanFirebaseMessagingServiceKt from '../../adwan-connect-android/app/src/main/java/com/adwan/connect/service/AdwanFirebaseMessagingService.kt?raw';
-import backgroundSyncWorkerKt from '../../adwan-connect-android/app/src/main/java/com/adwan/connect/service/BackgroundSyncWorker.kt?raw';
 import callForegroundServiceKt from '../../adwan-connect-android/app/src/main/java/com/adwan/connect/service/CallForegroundService.kt?raw';
 import incomingCallActivityKt from '../../adwan-connect-android/app/src/main/java/com/adwan/connect/service/IncomingCallActivity.kt?raw';
 import incomingCallCoordinatorKt from '../../adwan-connect-android/app/src/main/java/com/adwan/connect/service/IncomingCallCoordinator.kt?raw';
@@ -59,7 +53,7 @@ import chatScreenKt from '../../adwan-connect-android/app/src/main/java/com/adwa
 import settingsScreenKt from '../../adwan-connect-android/app/src/main/java/com/adwan/connect/ui/screens/SettingsScreen.kt?raw';
 import qrScannerScreenKt from '../../adwan-connect-android/app/src/main/java/com/adwan/connect/ui/screens/QrScannerScreen.kt?raw';
 import callLifecycleTestKt from '../../adwan-connect-android/app/src/test/java/com/adwan/connect/CallLifecycleAndCoordinatorTest.kt?raw';
-import firebaseSignalingTestKt from '../../adwan-connect-android/app/src/test/java/com/adwan/connect/FirebaseSignalingParsingTest.kt?raw';
+import iceAndAudioTestKt from '../../adwan-connect-android/app/src/test/java/com/adwan/connect/IceServerAndAudioSdpTest.kt?raw';
 import updateManifestTestKt from '../../adwan-connect-android/app/src/test/java/com/adwan/connect/UpdateManifestEvaluatorTest.kt?raw';
 
 export type AndroidLayer =
@@ -151,7 +145,7 @@ export const ANDROID_PROJECT_FILES: AndroidProjectFile[] = [
     name: 'SIGNING_AND_RELEASE.md',
     layer: 'Build & CI',
     language: 'markdown',
-    summary: 'Original keystore preservation, GitHub Secrets, Firebase Auth/Rules/FCM setup, TURN notes, and OTA pipeline.',
+    summary: 'Original keystore preservation, GitHub Secrets, STUN/TURN configuration, and in-place OTA pipeline.',
     content: signingGuide,
   },
   {
@@ -161,22 +155,6 @@ export const ANDROID_PROJECT_FILES: AndroidProjectFile[] = [
     language: 'json',
     summary: 'GitHub Releases OTA update manifest with versionCode, SHA-256 checksum, and localized changelogs.',
     content: updateJsonManifest,
-  },
-  {
-    path: 'firebase/database.rules.json',
-    name: 'database.rules.json',
-    layer: 'Build & CI',
-    language: 'json',
-    summary: 'Authenticated Firebase RTDB security rules scoping reads/writes to authenticated users and valid envelopes.',
-    content: firebaseDatabaseRules,
-  },
-  {
-    path: 'firebase/functions/index.js',
-    name: 'index.js (FCM Function)',
-    layer: 'Build & CI',
-    language: 'javascript',
-    summary: 'Optional Cloud Function sending high-priority data-only FCM wakeups when RTDB call signals arrive.',
-    content: firebaseFunctionsIndex,
   },
   {
     path: 'app/src/main/AndroidManifest.xml',
@@ -351,24 +329,8 @@ export const ANDROID_PROJECT_FILES: AndroidProjectFile[] = [
     name: 'LocalSignalingServer.kt',
     layer: 'Data & Security',
     language: 'kotlin',
-    summary: 'Embedded Ktor CIO WebSocket signaling server (:8443) with LAN-first priority and Firebase RTDB 4G/5G fallback.',
+    summary: 'Embedded Ktor CIO WebSocket signaling server (:8443) with LAN-first priority and optional WSS relay.',
     content: localSignalingServerKt,
-  },
-  {
-    path: 'app/src/main/java/com/adwan/connect/data/network/FirebaseRealtimeSignalingClient.kt',
-    name: 'FirebaseRealtimeSignalingClient.kt',
-    layer: 'Data & Security',
-    language: 'kotlin',
-    summary: 'Firebase RTDB SSE/REST signaling with Auth ID tokens, /adwan_users presence, and HTTP 401/403 reporting.',
-    content: firebaseSignalingClientKt,
-  },
-  {
-    path: 'app/src/main/java/com/adwan/connect/data/network/FirebaseAuthAndFcmManager.kt',
-    name: 'FirebaseAuthAndFcmManager.kt',
-    layer: 'Data & Security',
-    language: 'kotlin',
-    summary: 'Dynamic FirebaseApp init, Anonymous Auth token acquisition/refresh, and FCM registration token sync.',
-    content: firebaseAuthAndFcmManagerKt,
   },
   {
     path: 'app/src/main/java/com/adwan/connect/di/AppModule.kt',
@@ -443,22 +405,6 @@ export const ANDROID_PROJECT_FILES: AndroidProjectFile[] = [
     content: adwanConnectionServiceKt,
   },
   {
-    path: 'app/src/main/java/com/adwan/connect/service/AdwanFirebaseMessagingService.kt',
-    name: 'AdwanFirebaseMessagingService.kt',
-    layer: 'Services',
-    language: 'kotlin',
-    summary: 'High-priority FCM data handler waking locked/killed devices on incoming calls and syncing FCM tokens.',
-    content: adwanFirebaseMessagingServiceKt,
-  },
-  {
-    path: 'app/src/main/java/com/adwan/connect/service/BackgroundSyncWorker.kt',
-    name: 'BackgroundSyncWorker.kt',
-    layer: 'Services',
-    language: 'kotlin',
-    summary: 'WorkManager periodic sync keeping Firebase Auth tokens and FCM presence fresh without abusive wake locks.',
-    content: backgroundSyncWorkerKt,
-  },
-  {
     path: 'app/src/main/java/com/adwan/connect/service/CallForegroundService.kt',
     name: 'CallForegroundService.kt',
     layer: 'Services',
@@ -471,7 +417,7 @@ export const ANDROID_PROJECT_FILES: AndroidProjectFile[] = [
     name: 'LocalSignalingService.kt',
     layer: 'Services',
     language: 'kotlin',
-    summary: 'Background LAN & Firebase listener buffering early offers, replying CALL_BUSY, and launching incoming UI.',
+    summary: 'Background LAN listener buffering early offers, replying CALL_BUSY, and launching incoming call UI.',
     content: localSignalingServiceKt,
   },
   {
@@ -555,12 +501,12 @@ export const ANDROID_PROJECT_FILES: AndroidProjectFile[] = [
     content: callLifecycleTestKt,
   },
   {
-    path: 'app/src/test/java/com/adwan/connect/FirebaseSignalingParsingTest.kt',
-    name: 'FirebaseSignalingParsingTest.kt',
+    path: 'app/src/test/java/com/adwan/connect/IceServerAndAudioSdpTest.kt',
+    name: 'IceServerAndAudioSdpTest.kt',
     layer: 'Tests',
     language: 'kotlin',
-    summary: 'JVM unit tests verifying Firebase Console URL normalization, auth token query injection, and signal serialization.',
-    content: firebaseSignalingTestKt,
+    summary: 'JVM unit tests verifying STUN/TURN enable toggles and deduplicated Opus audio fmtp SDP tuning.',
+    content: iceAndAudioTestKt,
   },
   {
     path: 'app/src/test/java/com/adwan/connect/UpdateManifestEvaluatorTest.kt',

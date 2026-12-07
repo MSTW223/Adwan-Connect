@@ -5,7 +5,6 @@ import com.adwan.connect.domain.model.CallRecord
 import com.adwan.connect.domain.model.ChatMessage
 import com.adwan.connect.domain.model.ConnectionRoute
 import com.adwan.connect.domain.model.Contact
-import com.adwan.connect.domain.model.FirebaseStatus
 import com.adwan.connect.domain.model.LocalPeer
 import com.adwan.connect.domain.model.SignalingEnvelope
 import kotlinx.coroutines.flow.Flow
@@ -40,12 +39,8 @@ interface SignalingRepository {
     val isHybridServerConnected: StateFlow<Boolean>
     val activeConnectionRoute: StateFlow<ConnectionRoute>
     val networkChangeEvents: SharedFlow<Unit>
-    val firebaseStatus: StateFlow<FirebaseStatus>
     fun startLocalServer(port: Int = 8443)
     fun stopLocalServer()
-    fun startFirebaseSignaling(selfUuid: String)
-    fun reloadFirebaseSignaling()
-    suspend fun registerDevicePresence(selfUuid: String, displayName: String, localIp: String, fcmToken: String?)
     suspend fun sendSignal(targetIp: String, targetPort: Int, envelope: SignalingEnvelope): Boolean
 }
 

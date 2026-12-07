@@ -115,16 +115,6 @@ data class IncomingCallInvitation(
     val route: ConnectionRoute = ConnectionRoute.LAN_LOCAL
 )
 
-data class FirebaseStatus(
-    val rtdbConfigured: Boolean = false,
-    val sdkInitialized: Boolean = false,
-    val isAuthenticated: Boolean = false,
-    val firebaseUid: String = "",
-    val hasFcmToken: Boolean = false,
-    val rtdbConnected: Boolean = false,
-    val lastError: String? = null
-)
-
 data class ChatMessage(
     val id: String,
     val peerUuid: String,
@@ -172,8 +162,7 @@ data class QrConnectPayload(
     val name: String,
     val ip: String,
     val port: Int,
-    val fp: String,
-    val rtdbUrl: String? = null
+    val fp: String
 )
 
 @Serializable

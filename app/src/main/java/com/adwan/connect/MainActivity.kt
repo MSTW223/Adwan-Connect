@@ -98,14 +98,12 @@ class MainActivity : AppCompatActivity() {
             val displayName by viewModel.displayName.collectAsState()
             val localIp by viewModel.localIp.collectAsState()
             val connectionRoute by viewModel.connectionRoute.collectAsState()
-            val firebaseRtdbUrl by viewModel.firebaseRtdbUrl.collectAsState()
-            val firebaseApiKey by viewModel.firebaseApiKey.collectAsState()
-            val firebaseAppId by viewModel.firebaseAppId.collectAsState()
-            val firebaseSenderId by viewModel.firebaseSenderId.collectAsState()
+            val stunEnabled by viewModel.stunEnabled.collectAsState()
+            val stunUrl by viewModel.stunUrl.collectAsState()
+            val turnEnabled by viewModel.turnEnabled.collectAsState()
             val turnUrl by viewModel.turnUrl.collectAsState()
             val turnUsername by viewModel.turnUsername.collectAsState()
             val turnPassword by viewModel.turnPassword.collectAsState()
-            val firebaseStatus by viewModel.firebaseStatus.collectAsState()
             val peers by viewModel.discoveredPeers.collectAsState()
             val contacts by viewModel.contacts.collectAsState()
             val history by viewModel.callHistory.collectAsState()
@@ -350,14 +348,12 @@ class MainActivity : AppCompatActivity() {
                                 thermalGuardEnabled = thermalGuard,
                                 ringingTimeoutSec = ringingTimeoutSec,
                                 fingerprint = viewModel.selfFingerprint,
-                                firebaseRtdbUrl = firebaseRtdbUrl,
-                                firebaseApiKey = firebaseApiKey,
-                                firebaseAppId = firebaseAppId,
-                                firebaseSenderId = firebaseSenderId,
+                                stunEnabled = stunEnabled,
+                                stunUrl = stunUrl,
+                                turnEnabled = turnEnabled,
                                 turnUrl = turnUrl,
                                 turnUsername = turnUsername,
                                 turnPassword = turnPassword,
-                                firebaseStatus = firebaseStatus,
                                 availableUpdate = availableUpdate,
                                 updateCheckError = updateCheckError,
                                 updateDownloadState = updateDownloadState,
@@ -367,8 +363,8 @@ class MainActivity : AppCompatActivity() {
                                 onVideoPresetChanged = { viewModel.setVideoPreset(it) },
                                 onThermalGuardChanged = { viewModel.setThermalGuard(it) },
                                 onRingingTimeoutChanged = { viewModel.setRingingTimeoutSec(it) },
-                                onSaveExternalNetwork = { rtdb, key, appId, senderId, turn, user, pass ->
-                                    viewModel.saveExternalNetworkSettings(rtdb, key, appId, senderId, turn, user, pass)
+                                onSaveIceSettings = { sEn, sUrl, tEn, tUrl, tUser, tPass ->
+                                    viewModel.saveIceServerSettings(sEn, sUrl, tEn, tUrl, tUser, tPass)
                                 },
                                 onCheckUpdates = { viewModel.checkForUpdates() },
                                 onDownloadUpdate = { viewModel.downloadAndInstallUpdate(it) },

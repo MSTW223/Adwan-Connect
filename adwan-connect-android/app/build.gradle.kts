@@ -24,8 +24,8 @@ android {
         applicationId = "com.adwan.connect"
         minSdk = 26
         targetSdk = 35
-        versionCode = 101
-        versionName = "1.1.0"
+        versionCode = 103
+        versionName = "1.1.2"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
@@ -44,31 +44,6 @@ android {
             "String",
             "REMOTE_SIGNALING_URL",
             "\"wss://signal.adwanconnect.example/ws\""
-        )
-        buildConfigField(
-            "String",
-            "FIREBASE_RTDB_URL",
-            "\"${System.getenv("ADWAN_FIREBASE_RTDB_URL") ?: "https://adwan-connect-default-rtdb.firebaseio.com"}\""
-        )
-        buildConfigField(
-            "String",
-            "FIREBASE_API_KEY",
-            "\"${System.getenv("ADWAN_FIREBASE_API_KEY") ?: ""}\""
-        )
-        buildConfigField(
-            "String",
-            "FIREBASE_APP_ID",
-            "\"${System.getenv("ADWAN_FIREBASE_APP_ID") ?: ""}\""
-        )
-        buildConfigField(
-            "String",
-            "FIREBASE_PROJECT_ID",
-            "\"${System.getenv("ADWAN_FIREBASE_PROJECT_ID") ?: "adwan-connect"}\""
-        )
-        buildConfigField(
-            "String",
-            "FIREBASE_SENDER_ID",
-            "\"${System.getenv("ADWAN_FIREBASE_SENDER_ID") ?: ""}\""
         )
     }
 
@@ -147,7 +122,6 @@ dependencies {
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.activity.compose)
-    implementation(libs.androidx.work.runtime.ktx)
 
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.ui)
@@ -172,11 +146,6 @@ dependencies {
     implementation(libs.androidx.security.crypto)
 
     implementation(libs.stream.webrtc.android)
-
-    implementation(platform(libs.firebase.bom))
-    implementation(libs.firebase.auth)
-    implementation(libs.firebase.messaging)
-    implementation(libs.firebase.database)
 
     implementation(libs.ktor.server.core)
     implementation(libs.ktor.server.cio)

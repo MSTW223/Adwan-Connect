@@ -5,6 +5,7 @@ import android.content.Context
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.telecom.CallAudioState
 import android.telecom.Connection
 import android.telecom.ConnectionRequest
 import android.telecom.ConnectionService
@@ -12,6 +13,7 @@ import android.telecom.DisconnectCause
 import android.telecom.PhoneAccount
 import android.telecom.PhoneAccountHandle
 import android.telecom.TelecomManager
+import com.adwan.connect.domain.model.AudioOutputRoute
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
@@ -139,6 +141,20 @@ object AdwanTelecomRegistry {
         activeConnections[callId]?.setActive()
     }
 
+    @Suppress("DEPRECATION")
+    fun setAudioRoute(callId: String, route: AudioOutputRoute) {
+        val conn = activeConnections[callId] ?: return
+        runCatching {
+            val telecomRoute = when (route) {
+                AudioOutputRoute.SPEAKER -> CallAudioState.ROUTE_SPEAKER
+                AudioOutputRoute.EARPIECE -> CallAudioState.ROUTE_EARPIECE
+                AudioOutputRoute.WIRED_HEADSET -> CallAudioState.ROUTE_WIRED_HEADSET
+                AudioOutputRoute.BLUETOOTH -> CallAudioState.ROUTE_BLUETOOTH
+            }
+            conn.setAudioRoute(telecomRoute)
+        }
+    }
+
     fun disconnect(callId: String, causeCode: Int = DisconnectCause.LOCAL) {
         val conn = activeConnections.remove(callId) ?: return
         runCatching {
@@ -218,8 +234,15 @@ class AdwanCallTelecomController @Inject constructor(
         }.getOrDefault(false)
     }
 
-    fun markCallActive(callId: String) {
+    fun markCallActive(callId: String, preferredAudioRoute: AudioOutputRoute? = null) {
         AdwanTelecomRegistry.markActive(callId)
+        if (preferredAudioRoute != null) {
+            AdwanTelecomRegistry.setAudioRoute(callId, preferredAudioRoute)
+        }
+    }
+
+    fun syncAudioRoute(callId: String, route: AudioOutputRoute) {
+        AdwanTelecomRegistry.setAudioRoute(callId, route)
     }
 
     fun endCall(callId: String, rejected: Boolean = false) {

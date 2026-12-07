@@ -89,19 +89,18 @@
     <string name="notification_screen_sharing_active">مشاركة الشاشة مع %1$s</string>
 
     <string name="route_lan_label">المسار: محلي (LAN)</string>
-    <string name="route_internet_label">المسار: إنترنت (Firebase + STUN)</string>
+    <string name="route_internet_label">المسار: إنترنت (STUN / TURN)</string>
     <string name="route_offline_label">المسار: غير متصل</string>
-    <string name="external_signaling_title">الاتصال الخارجي و 4G/5G (Firebase و TURN)</string>
-    <string name="external_signaling_desc">ربط Firebase Realtime Database والمصادقة وإشعارات FCM عند اختلاف الشبكة، مع خيار إضافة خادم TURN يدوياً.</string>
-    <string name="firebase_rtdb_label">رابط Firebase Realtime Database</string>
-    <string name="firebase_rtdb_hint">https://adwan-connect-default-rtdb.firebaseio.com</string>
-    <string name="firebase_api_key_label">مفتاح Firebase Web API (للمصادقة و FCM)</string>
-    <string name="firebase_app_id_label">معرف التطبيق Firebase App ID (اختياري لـ FCM)</string>
-    <string name="firebase_sender_id_label">معرف المرسل Sender ID (اختياري لـ FCM)</string>
-    <string name="turn_server_label">خادم TURN اختياري (URL)</string>
+    <string name="stun_turn_title">خيارات تفعيل STUN و TURN</string>
+    <string name="stun_turn_desc">تفعيل خادم STUN لتمرير الاتصال المباشر عبر NAT، وخيار تفعيل خادم TURN عند وجود قيود شبكة أو جدار حماية صارم.</string>
+    <string name="stun_enable_label">تفعيل خادم STUN</string>
+    <string name="stun_server_label">رابط خادم STUN</string>
+    <string name="stun_server_hint">stun:stun.l.google.com:19302</string>
+    <string name="turn_enable_label">تفعيل خادم TURN</string>
+    <string name="turn_server_label">رابط خادم TURN</string>
     <string name="turn_server_hint">turn:relay.example.com:3478</string>
     <string name="turn_user_label">اسم مستخدم TURN (اختياري)</string>
     <string name="turn_pass_label">كلمة مرور TURN (اختياري)</string>
-    <string name="save_network_settings">حفظ ومزامنة إعدادات الشبكة</string>
-    <string name="saved_network_toast">تم حفظ الإعدادات وتحديث قناة Firebase</string>
+    <string name="save_network_settings">حفظ إعدادات STUN و TURN</string>
+    <string name="saved_network_toast">تم حفظ إعدادات STUN و TURN</string>
 </resources>

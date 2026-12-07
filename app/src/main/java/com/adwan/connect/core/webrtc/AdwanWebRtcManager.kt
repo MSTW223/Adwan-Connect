@@ -97,6 +97,97 @@ private sealed interface DataChannelPacket {
     ) : DataChannelPacket
 }
 
+data class IceServerSpec(
+    val url: String,
+    val username: String = "",
+    val password: String = ""
+)
+
+internal object IceServerHelper {
+    const val DEFAULT_STUN_URL = "stun:stun.l.google.com:19302"
+    private val FALLBACK_STUNS = listOf(
+        "stun:stun1.l.google.com:19302",
+        "stun:stun.cloudflare.com:3478"
+    )
+
+    fun buildIceServerSpecs(
+        stunEnabled: Boolean,
+        stunUrl: String,
+        turnEnabled: Boolean,
+        turnUrl: String,
+        turnUsername: String,
+        turnPassword: String
+    ): List<IceServerSpec> {
+        val list = mutableListOf<IceServerSpec>()
+        if (stunEnabled) {
+            val primary = stunUrl.trim().ifBlank { DEFAULT_STUN_URL }
+            list.add(IceServerSpec(primary))
+            FALLBACK_STUNS.forEach { fallback ->
+                if (!fallback.equals(primary, ignoreCase = true)) {
+                    list.add(IceServerSpec(fallback))
+                }
+            }
+        }
+        val cleanTurn = turnUrl.trim()
+        if (turnEnabled && cleanTurn.isNotBlank()) {
+            list.add(
+                IceServerSpec(
+                    url = cleanTurn,
+                    username = turnUsername.trim(),
+                    password = turnPassword
+                )
+            )
+        }
+        return list
+    }
+}
+
+internal object OpusSdpHelper {
+    fun tuneOpusAudioFmtp(sdp: String): String {
+        val lines = sdp.split("\r\n").toMutableList()
+        val opusRtpmapRegex = Regex("^a=rtpmap:(\\d+) opus/48000/2", RegexOption.IGNORE_CASE)
+        val opusPayload = lines.firstNotNullOfOrNull { line ->
+            opusRtpmapRegex.find(line)?.groupValues?.get(1)
+        } ?: return sdp
+
+        val desired = linkedMapOf(
+            "minptime" to "10",
+            "useinbandfec" to "1",
+            "usedtx" to "0",
+            "stereo" to "0",
+            "sprop-stereo" to "0",
+            "maxplaybackrate" to "48000",
+            "maxaveragebitrate" to "48000"
+        )
+
+        val fmtpPrefix = "a=fmtp:$opusPayload "
+        val idx = lines.indexOfFirst { it.startsWith(fmtpPrefix) }
+        if (idx != -1) {
+            val merged = LinkedHashMap<String, String>()
+            val existing = lines[idx].removePrefix(fmtpPrefix)
+            existing.split(';').forEach { token ->
+                val clean = token.trim()
+                if (clean.isEmpty()) return@forEach
+                val eq = clean.indexOf('=')
+                if (eq > 0) {
+                    merged[clean.substring(0, eq).trim()] = clean.substring(eq + 1).trim()
+                }
+            }
+            desired.forEach { (k, v) -> merged[k] = v }
+            lines[idx] = fmtpPrefix + merged.entries.joinToString(";") { "${it.key}=${it.value}" }
+        } else {
+            val rtpmapIdx = lines.indexOfFirst { it.startsWith("a=rtpmap:$opusPayload ") }
+            if (rtpmapIdx != -1) {
+                lines.add(
+                    rtpmapIdx + 1,
+                    fmtpPrefix + desired.entries.joinToString(";") { "${it.key}=${it.value}" }
+                )
+            }
+        }
+        return lines.joinToString("\r\n")
+    }
+}
+
 @Singleton
 class AdwanWebRtcManager @Inject constructor(
     @ApplicationContext private val context: Context,
@@ -105,8 +196,7 @@ class AdwanWebRtcManager @Inject constructor(
     companion object {
         private const val FILE_CHUNK_SIZE = 48 * 1024
         private const val DATA_CHANNEL_LABEL = "adwan_dtls_p2p_channel"
-        private const val DEFAULT_REMOTE_AUDIO_GAIN = 1.75
-        private const val DEFAULT_LOCAL_AUDIO_GAIN = 1.15
+        private const val DEFAULT_REMOTE_AUDIO_GAIN = 1.5
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -195,14 +285,15 @@ class AdwanWebRtcManager @Inject constructor(
             .setContentType(AndroidAudioAttributes.CONTENT_TYPE_SPEECH)
             .build()
 
+        // Let JavaAudioDeviceModule use native OS HAL sample rate (avoids 48k/16k resampler static)
+        // and avoid stacking OEM hardware AEC/NS on top of WebRTC's software AEC/NS.
         val adm = JavaAudioDeviceModule.builder(context)
             .setAudioSource(MediaRecorder.AudioSource.VOICE_COMMUNICATION)
             .setAudioAttributes(voiceAttrs)
-            .setSampleRate(48_000)
             .setUseStereoInput(false)
             .setUseStereoOutput(false)
-            .setUseHardwareAcousticEchoCanceler(true)
-            .setUseHardwareNoiseSuppressor(true)
+            .setUseHardwareAcousticEchoCanceler(false)
+            .setUseHardwareNoiseSuppressor(false)
             .createAudioDeviceModule()
         audioDeviceModule = adm
 
@@ -225,6 +316,9 @@ class AdwanWebRtcManager @Inject constructor(
         enableThermalGuard: Boolean,
         isVideoCall: Boolean,
         isCaller: Boolean,
+        stunEnabled: Boolean = true,
+        stunUrl: String = IceServerHelper.DEFAULT_STUN_URL,
+        turnEnabled: Boolean = false,
         turnUrl: String = "",
         turnUsername: String = "",
         turnPassword: String = "",
@@ -236,17 +330,27 @@ class AdwanWebRtcManager @Inject constructor(
             endSession()
         }
 
+        // Engage MODE_IN_COMMUNICATION & Voice AudioFocus BEFORE initializing AudioDeviceModule
+        audioManager.startCallAudioSession(preferSpeakerInitially = isVideoCall)
         initializeFactoryIfNeeded()
         activeCallId = callId
         activePreset = preset
         thermalGuardEnabled = enableThermalGuard
         activeRoute = initialRoute
         _connectedOnce.value = false
+        _callStats.value = _callStats.value.copy(
+            connectionRoute = initialRoute,
+            audioOutputRoute = audioManager.selectedRoute.value
+        )
 
-        // Engage MODE_IN_COMMUNICATION, Voice Call audio focus, floor volume calibration, & BT/Speaker routing
-        audioManager.startCallAudioSession(preferSpeakerInitially = isVideoCall)
-
-        val iceServers = buildIceServers(turnUrl, turnUsername, turnPassword)
+        val iceServers = buildIceServers(
+            stunEnabled = stunEnabled,
+            stunUrl = stunUrl,
+            turnEnabled = turnEnabled,
+            turnUrl = turnUrl,
+            turnUsername = turnUsername,
+            turnPassword = turnPassword
+        )
         val rtcConfig = PeerConnection.RTCConfiguration(iceServers).apply {
             sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
             continualGatheringPolicy = PeerConnection.ContinualGatheringPolicy.GATHER_CONTINUALLY
@@ -339,28 +443,26 @@ class AdwanWebRtcManager @Inject constructor(
     }
 
     private fun buildIceServers(
+        stunEnabled: Boolean,
+        stunUrl: String,
+        turnEnabled: Boolean,
         turnUrl: String,
         turnUsername: String,
         turnPassword: String
     ): List<PeerConnection.IceServer> {
-        val servers = mutableListOf(
-            PeerConnection.IceServer.builder("stun:stun.l.google.com:19302").createIceServer(),
-            PeerConnection.IceServer.builder("stun:stun1.l.google.com:19302").createIceServer(),
-            PeerConnection.IceServer.builder("stun:stun2.l.google.com:19302").createIceServer(),
-            PeerConnection.IceServer.builder("stun:stun.cloudflare.com:3478").createIceServer()
-        )
-        val cleanTurn = turnUrl.trim()
-        if (cleanTurn.isNotBlank()) {
-            val builder = PeerConnection.IceServer.builder(cleanTurn)
-            if (turnUsername.isNotBlank()) {
-                builder.setUsername(turnUsername.trim())
-            }
-            if (turnPassword.isNotBlank()) {
-                builder.setPassword(turnPassword)
-            }
-            servers.add(builder.createIceServer())
+        return IceServerHelper.buildIceServerSpecs(
+            stunEnabled = stunEnabled,
+            stunUrl = stunUrl,
+            turnEnabled = turnEnabled,
+            turnUrl = turnUrl,
+            turnUsername = turnUsername,
+            turnPassword = turnPassword
+        ).map { spec ->
+            PeerConnection.IceServer.builder(spec.url).apply {
+                if (spec.username.isNotBlank()) setUsername(spec.username)
+                if (spec.password.isNotBlank()) setPassword(spec.password)
+            }.createIceServer()
         }
-        return servers
     }
 
     fun updateConnectionRoute(route: ConnectionRoute) {
@@ -386,6 +488,11 @@ class AdwanWebRtcManager @Inject constructor(
         val next = audioManager.cycleBluetoothOrEarpiece()
         _callStats.value = _callStats.value.copy(audioOutputRoute = next)
         return next
+    }
+
+    fun reapplyAudioRoute() {
+        audioManager.reapplyActiveRoute()
+        _callStats.value = _callStats.value.copy(audioOutputRoute = audioManager.selectedRoute.value)
     }
 
     fun triggerIceRestart(
@@ -438,15 +545,12 @@ class AdwanWebRtcManager @Inject constructor(
             mandatory.add(MediaConstraints.KeyValuePair("googEchoCancellation", "true"))
             mandatory.add(MediaConstraints.KeyValuePair("googNoiseSuppression", "true"))
             mandatory.add(MediaConstraints.KeyValuePair("googAutoGainControl", "true"))
-            mandatory.add(MediaConstraints.KeyValuePair("googAutoGainControl2", "true"))
             mandatory.add(MediaConstraints.KeyValuePair("googHighpassFilter", "true"))
-            mandatory.add(MediaConstraints.KeyValuePair("googTypingNoiseDetection", "true"))
         }
         val source = factory.createAudioSource(audioConstraints)
         localAudioSource = source
         localAudioTrack = factory.createAudioTrack("ADWAN_AUDIO_0", source)?.apply {
             setEnabled(true)
-            runCatching { setVolume(DEFAULT_LOCAL_AUDIO_GAIN) }
             peerConnection?.addTrack(this, listOf("ADWAN_STREAM"))
         }
     }
@@ -662,7 +766,7 @@ class AdwanWebRtcManager @Inject constructor(
      * and hardware video codecs (H.264 / VP9).
      */
     private fun optimizeMediaSdp(sdp: String): String {
-        val withOpus = tuneOpusAudioFmtp(sdp)
+        val withOpus = OpusSdpHelper.tuneOpusAudioFmtp(sdp)
         val lines = withOpus.split("\r\n").toMutableList()
         val mVideoIndex = lines.indexOfFirst { it.startsWith("m=video ") }
         if (mVideoIndex == -1) return withOpus
@@ -683,30 +787,6 @@ class AdwanWebRtcManager @Inject constructor(
         val payloads = parts.drop(3)
         val reordered = preferredPayloads.filter { it in payloads } + payloads.filterNot { it in preferredPayloads }
         lines[mVideoIndex] = (header + reordered).joinToString(" ")
-        return lines.joinToString("\r\n")
-    }
-
-    private fun tuneOpusAudioFmtp(sdp: String): String {
-        val lines = sdp.split("\r\n").toMutableList()
-        val opusRtpmapRegex = Regex("^a=rtpmap:(\\d+) opus/48000/2", RegexOption.IGNORE_CASE)
-        val opusPayload = lines.firstNotNullOfOrNull { line ->
-            opusRtpmapRegex.find(line)?.groupValues?.get(1)
-        } ?: return sdp
-
-        val fmtpPrefix = "a=fmtp:$opusPayload "
-        val idx = lines.indexOfFirst { it.startsWith(fmtpPrefix) }
-        val tunedParams = "minptime=10;useinbandfec=1;usedtx=0;maxaveragebitrate=48000"
-        if (idx != -1) {
-            val current = lines[idx].removePrefix(fmtpPrefix)
-            if (!current.contains("maxaveragebitrate=")) {
-                lines[idx] = "$fmtpPrefix$current;$tunedParams"
-            }
-        } else {
-            val rtpmapIdx = lines.indexOfFirst { it.startsWith("a=rtpmap:$opusPayload ") }
-            if (rtpmapIdx != -1) {
-                lines.add(rtpmapIdx + 1, "$fmtpPrefix$tunedParams")
-            }
-        }
         return lines.joinToString("\r\n")
     }
 
